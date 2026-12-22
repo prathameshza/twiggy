@@ -1,6 +1,9 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
+  "functions": {
+    "api/index.py": { "maxDuration": 60 }
+  },
   "installCommand": "cd twiggy_frontend && npm install",
   "buildCommand": "cd twiggy_frontend && npm run build",
   "outputDirectory": "twiggy_frontend/dist",
