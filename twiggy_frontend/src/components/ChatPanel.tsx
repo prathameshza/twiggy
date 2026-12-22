@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
-  AlertTriangle, BookOpen, Bot, ClipboardCheck, Eye, Mic, MicOff, PackageCheck,
+  AlertTriangle, BookOpen, Bot, ChevronDown, ClipboardCheck, Eye, Mic, MicOff, PackageCheck,
   Search, Send, ShoppingCart, Trash2, Truck, UtensilsCrossed, Volume2, VolumeX, Wrench, XCircle,
 } from 'lucide-react';
 import { api, getToken, streamChat } from '../api/client';
@@ -123,6 +123,9 @@ export function ChatPanel({ onCartUpdate, onPreview, onOrderPlaced }: Props) {
   const mediaMimeRef = useRef('');
   const voiceModeRef = useRef<'sr' | 'recorder' | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
+  const messagesRef = useRef<HTMLDivElement>(null);
+  const nearBottomRef = useRef(true);
+  const [showScrollBtn, setShowScrollBtn] = useState(false);
 
   useEffect(() => {
     api.getChatHistory()
@@ -140,8 +143,26 @@ export function ChatPanel({ onCartUpdate, onPreview, onOrderPlaced }: Props) {
   }, []);
 
   useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: 'smooth' });
+    // Only follow the tail when the user is already near the bottom.
+    // (Unconditional scrollIntoView on every streaming delta fought the
+    // user's own scrolling and made the chat feel stuck at the bottom.)
+    if (!nearBottomRef.current) return;
+    endRef.current?.scrollIntoView({ behavior: 'auto', block: 'end' });
   }, [messages, activeTool]);
+
+  const handleMessagesScroll = () => {
+    const el = messagesRef.current;
+    if (!el) return;
+    const dist = el.scrollHeight - el.scrollTop - el.clientHeight;
+    nearBottomRef.current = dist < 140;
+    setShowScrollBtn(dist >= 140);
+  };
+
+  const scrollToBottom = () => {
+    nearBottomRef.current = true;
+    setShowScrollBtn(false);
+    endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+  };
 
   const speak = (text: string) => {
     if (!speakReplies || !('speechSynthesis' in window)) return;
@@ -379,6 +400,8 @@ export function ChatPanel({ onCartUpdate, onPreview, onOrderPlaced }: Props) {
     setInput('');
     setSending(true);
     setActiveTool(null);
+    nearBottomRef.current = true;
+    setShowScrollBtn(false);
 
     const userMsg: ChatMessage = { id: `u-${Date.now()}`, role: 'user', content: text };
     const assistantId = `a-${Date.now()}`;
@@ -436,7 +459,7 @@ export function ChatPanel({ onCartUpdate, onPreview, onOrderPlaced }: Props) {
 
   return (
     <div className="chat-panel">
-      <div className="chat-messages">
+      <div className="chat-messages" ref={messagesRef} onScroll={handleMessagesScroll}>
         {messages.length === 0 && (
           <div style={{ color: 'var(--muted)', fontSize: 14, margin: 'auto', textAlign: 'center', maxWidth: 420 }}>
             <div className="empty-icon"><UtensilsCrossed size={24} /></div>
@@ -490,6 +513,12 @@ export function ChatPanel({ onCartUpdate, onPreview, onOrderPlaced }: Props) {
         )}
         <div ref={endRef} />
       </div>
+
+      {showScrollBtn && (
+        <button type="button" className="scroll-bottom-btn" onClick={scrollToBottom} aria-label="Scroll to latest message">
+          <ChevronDown size={17} />
+        </button>
+      )}
 
       {messages.length < 2 && (
         <div className="quick-chips">
