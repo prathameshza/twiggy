@@ -27,7 +27,7 @@ class Settings:
         self.jwt_algorithm = os.getenv("JWT_ALGORITHM", "HS256").strip()
         self.jwt_expire_hours = int(os.getenv("JWT_EXPIRE_HOURS", "168"))
         self.google_api_key = os.getenv("GOOGLE_API_KEY", "").strip()
-        self.gemini_model = os.getenv("GEMINI_MODEL", "gemini-flash-lite-latest").strip()
+        self.gemini_model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip()
         self.nvidia_api_key = os.getenv("NVIDIA_API_KEY", "").strip()
         self.nvidia_base_url = os.getenv("NVIDIA_BASE_URL", "https://integrate.api.nvidia.com/v1").strip()
         self.nvidia_model = os.getenv("NVIDIA_MODEL", "meta/llama-3.1-8b-instruct").strip()

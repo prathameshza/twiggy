@@ -8,7 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from twiggy_backend.config import get_settings
 from twiggy_backend.mcp_server.server import build_mcp_asgi_app, mcp
-from twiggy_backend.routers import auth, cart, eval_auth, orders, restaurants
+from twiggy_backend.routers import auth, cart, chat, eval_auth, orders, restaurants
 
 settings = get_settings()
 mcp_app = build_mcp_asgi_app()
@@ -47,6 +47,7 @@ app.include_router(auth.router)
 app.include_router(restaurants.router)
 app.include_router(cart.router)
 app.include_router(orders.router)
+app.include_router(chat.router)
 
 # Mount MCP app LAST so /api/* matches first and POST /mcp has NO trailing-slash redirect
 app.mount("/", mcp_app)
