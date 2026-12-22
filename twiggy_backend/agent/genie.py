@@ -17,7 +17,7 @@ MAX_TOOL_ROUNDS = 10
 TOOL_DECLARATIONS: list[dict[str, Any]] = [
     {
         "name": "search_restaurants",
-        "description": "Search restaurants by query, cuisine, city, veg_only, max_price, min_rating, max_eta_minutes, open_only.",
+        "description": "Search restaurants by query, cuisine, city, veg_only, max_price, min_rating, max_eta_minutes, open_only. Pass min_spice (and safe_only=true) for spicy/safe requests so only restaurants with a matching dish are returned.",
         "parameters": {
             "type": "object",
             "properties": {
@@ -29,6 +29,8 @@ TOOL_DECLARATIONS: list[dict[str, Any]] = [
                 "min_rating": {"type": "number"},
                 "max_eta_minutes": {"type": "integer"},
                 "open_only": {"type": "boolean"},
+                "min_spice": {"type": "integer"},
+                "safe_only": {"type": "boolean"},
                 "limit": {"type": "integer"},
             },
         },

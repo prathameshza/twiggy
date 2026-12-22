@@ -45,6 +45,8 @@ def search_restaurants(
     min_rating: float | None = None,
     max_eta_minutes: int | None = None,
     open_only: bool = False,
+    min_spice: int | None = None,
+    safe_only: bool = False,
     limit: int = 12,
 ) -> dict[str, Any]:
     target_city = (city or user.get("city") or "").strip()
@@ -92,6 +94,35 @@ def search_restaurants(
         params.append(float(min_rating))
     if open_only:
         sql += " AND r.is_open = TRUE"
+
+    # Guarantee at least one dish matches spice/price (and, when safe_only, the
+    # user's diet + allergens) so agents never waste LLM rounds on dead-end menus.
+    if min_spice is not None or max_price is not None or safe_only:
+        safe_sql = ""
+        safe_params: list[Any] = []
+        if safe_only:
+            diet = str(user.get("diet", "nonveg")).lower()
+            if diet == "jain":
+                safe_sql += " AND ds.veg_type = 'veg' AND ds.jain_friendly = TRUE"
+            elif diet == "veg":
+                safe_sql += " AND ds.veg_type = 'veg'"
+            elif diet == "eggetarian":
+                safe_sql += " AND ds.veg_type <> 'nonveg'"
+            user_allergens = normalize_allergens(user.get("allergens", []))
+            if user_allergens:
+                safe_sql += " AND NOT (ds.allergens && %s::text[])"
+                safe_params.append(user_allergens)
+        sql += f"""
+            AND EXISTS (
+                SELECT 1 FROM dishes ds
+                WHERE ds.restaurant_id = r.id
+                  AND ds.spice_level >= %s
+                  AND (%s = FALSE OR ds.veg_type = 'veg')
+                  AND (%s::int IS NULL OR ds.price <= %s::int)
+                  {safe_sql}
+            )
+        """
+        params.extend([int(min_spice or 0), bool(veg_only), max_price, max_price, *safe_params])
 
     sql += """
         GROUP BY r.id

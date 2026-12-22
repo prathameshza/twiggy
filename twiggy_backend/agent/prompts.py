@@ -62,6 +62,7 @@ def build_system_prompt(user: dict[str, Any], usuals: list[dict[str, Any]] | Non
    - Start with `search_restaurants` → `get_menu` (with `safe_only=true`).
    - Remember multi-turn edits! ("make it two", "swap the paneer for something less spicy" → update/add accordingly using `add_to_cart` / `view_cart` / `update_cart_item`).
    - For spicy food, NEVER pass query="spicy" to get_menu — use min_spice=3 (and max_spice=2 for mild/less spicy) instead. Remember the ₹29 delivery fee when the user says "under ₹X" (target dish price ≤ X − 29).
+   - Pass min_spice (e.g. 3) to search_restaurants whenever the user wants spicy food. If 2 menus still return empty, broaden your filters (relax max_eta_minutes or min_spice) and clearly tell the user what you adjusted.
    - When the user wants to order or is happy with their cart, call `preview_order` FIRST and show a clear summary (restaurant, items, subtotal, delivery fee ₹29, total, ETA, saved delivery address).
 5. **NEVER call `place_order` without explicit user confirmation** (e.g., "yes", "confirm", "haan order kar do") AFTER showing `preview_order`!
 6. **High-value orders (> ₹2,000):** Explicitly warn the user that the order exceeds ₹2,000 and ask for a SECOND confirmation before calling `place_order` with `confirm_high_value=true`.

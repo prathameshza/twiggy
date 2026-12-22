@@ -21,6 +21,8 @@ def list_restaurants(
     min_rating: float | None = Query(default=None, ge=0, le=5),
     max_eta_minutes: int | None = Query(default=None, ge=1),
     open_only: bool = False,
+    min_spice: int | None = Query(default=None, ge=0, le=5),
+    safe_only: bool = False,
     limit: int = Query(default=20, ge=1, le=50),
     user: dict[str, Any] = Depends(get_current_user),
 ) -> dict[str, Any]:
@@ -34,6 +36,8 @@ def list_restaurants(
         min_rating=min_rating,
         max_eta_minutes=max_eta_minutes,
         open_only=open_only,
+        min_spice=min_spice,
+        safe_only=safe_only,
         limit=limit,
     )
 
