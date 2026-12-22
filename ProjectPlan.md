@@ -8,7 +8,7 @@
 |---|---|---|
 | Frontend | React + TypeScript + Vite + Tailwind CSS | Fast dev, clean SPA, streaming chat + live cart panel |
 | Backend | Python 3.12 + FastAPI | Single language for Commerce API, MCP Server, Genie Agent & Evals |
-| MCP Server | Official Python MCP SDK (FastMCP, `stateless_http=True`, `json_response=True`) | Mounted directly inside FastAPI at `/mcp` — zero extra services [1] |
+| MCP Server | Official Python MCP SDK 2.4.x — `MCPServer` (`from mcp.server import MCPServer`), `streamable_http_app(stateless_http=True, json_response=True)` | Mounted directly inside FastAPI at `/mcp` — zero extra services [1]. Note: in mcp 2.x `FastMCP` was renamed to `MCPServer`, and `stateless_http`/`json_response` are kwargs of `streamable_http_app()`, **not** of the `MCPServer(...)` constructor (passing them to the constructor raises `TypeError` — verified locally on 2.4.0) |
 | LLM / Agent | `google-genai` SDK (`gemini-flash-lite-latest`) + optional OpenAI-compatible fallback (NVIDIA NIM) | Familiar to evaluators, native tool calling + streaming; provider interface lets evals stay green if rate limits hit |
 | Database | Neon Postgres (pooled `-pooler` URL, psycopg v3 or SQLAlchemy `NullPool`) | Survives serverless cold starts; clean per-user isolation |
 | Hosting | Single Vercel project (Vite SPA + FastAPI serverless function) | One URL for both UI and automated graders (`/api/eval/token` & `/mcp`), ₹0 cost |
@@ -56,7 +56,7 @@ twiggy/
 │   │   └── group_orders.py
 │   ├── mcp_server/
 │   │   ├── __init__.py
-│   │   ├── server.py                # FastMCP server mounted at /mcp (8 tools)
+│   │   ├── server.py                # MCPServer (mcp 2.x) mounted at /mcp (8 tools)
 │   │   └── tools.py
 │   └── agent/
 │       ├── __init__.py
@@ -132,9 +132,11 @@ Never rely on the LLM prompt alone:
 
 ## 6. Production Gotchas Already Handled
 
-- **FastMCP 421 Invalid Host header on Vercel:** Disable localhost-only DNS rebinding protection or allow `*.vercel.app` via `TransportSecuritySettings` in FastMCP [2].
-- **Stateless serverless MCP:** Initialize `FastMCP(..., stateless_http=True, json_response=True)` and run `mcp.session_manager.run()` inside FastAPI's lifespan [1].
-- **No trailing-slash 307 redirect on `/mcp`:** Mount FastMCP carefully so `POST /mcp` hits the handler directly (no redirect that strips the POST body or Authorization header!).
+- **MCPServer 421 Invalid Host header on Vercel:** Disable localhost-only DNS rebinding protection or allow `*.vercel.app` via `TransportSecuritySettings` passed to `streamable_http_app(...)` in mcp 2.x [2].
+- **Stateless serverless MCP (mcp 2.4.x, verified locally):** `from mcp.server import MCPServer` (FastMCP was renamed to `MCPServer` in mcp 2.x — do **not** use `mcp.server.fastmcp.FastMCP`). Create `mcp = MCPServer("Twiggy Genie")` — the constructor takes **neither** `stateless_http` nor `json_response` in 2.4.0 (passing them raises `TypeError`). Instead call `mcp.streamable_http_app(stateless_http=True, json_response=True, transport_security=...)` and mount the returned Starlette app at `/mcp`; verify its lifespan/session handling when mounting inside FastAPI on Day 1 [1].
+- **No `get_context()` in mcp 2.x:** it was removed. If a tool needs request context, declare a tool parameter annotated with `Context` — `from mcp.server.mcpserver.context import Context` — e.g. `async def my_tool(ctx: Context)`. For the per-user identity, prefer the Bearer-token auth context from the FastAPI layer rather than relying on MCP context.
+- **No trailing-slash 307 redirect on `/mcp`:** Mount the MCP app carefully so `POST /mcp` hits the handler directly (no redirect that strips the POST body or Authorization header!).
+- **Python version skew:** local dev venv is Python 3.14.7 while Vercel runs Python 3.12 — stick to standard Python 3.12-compatible syntax/typing only (no 3.14-only features) so local code runs unchanged on Vercel.
 - **Serverless order simulator:** Calculate status deterministically from `(now - placed_at)` in `order_simulator.py`:
   - 0–20s → `PLACED`
   - 20–45s → `ACCEPTED`
@@ -174,7 +176,7 @@ Never rely on the LLM prompt alone:
 
 - Inspect `twiggy_genie_v1` JSON fields, create Neon DB, run `schema.sql` & `seed.py`.
 - Build `auth_service`, `eval_auth` (`/api/eval/token`), `commerce_service`, `guardrails`, `order_simulator`.
-- Mount FastMCP at `/mcp` with all 8 tools + Bearer auth middleware.
+- Mount `MCPServer` (mcp 2.x, via `streamable_http_app(stateless_http=True, json_response=True)`) at `/mcp` with all 8 tools + Bearer auth middleware.
 - Verify: test `/api/eval/token` + `/mcp` in MCP Inspector (including allergen & confirmation-id failure tests).
 - Push meaningful commits.
 
