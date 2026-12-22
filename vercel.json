@@ -4,9 +4,9 @@
   "buildCommand": "cd twiggy_frontend && npm run build",
   "outputDirectory": "twiggy_frontend/dist",
   "rewrites": [
-    { "source": "/api/(.*)", "destination": "/twiggy_backend/main.py" },
-    { "source": "/mcp", "destination": "/twiggy_backend/main.py" },
-    { "source": "/mcp/(.*)", "destination": "/twiggy_backend/main.py" },
+    { "source": "/api/(.*)", "destination": "/api/index.py" },
+    { "source": "/mcp", "destination": "/api/index.py" },
+    { "source": "/mcp/(.*)", "destination": "/api/index.py" },
     { "source": "/((?!api|mcp).*)", "destination": "/index.html" }
   ]
 }
