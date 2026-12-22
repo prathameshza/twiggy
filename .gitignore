@@ -1,0 +1,19 @@
+# Env & secrets
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+*.egg-info/
+
+# Node / Vite
+node_modules/
+twiggy_frontend/dist/
+
+# Logs & OS
+*.log
+.DS_Store
+Thumbs.db

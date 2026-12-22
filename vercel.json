@@ -1,0 +1,12 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "installCommand": "cd twiggy_frontend && npm install",
+  "buildCommand": "cd twiggy_frontend && npm run build",
+  "outputDirectory": "twiggy_frontend/dist",
+  "rewrites": [
+    { "source": "/api/(.*)", "destination": "/twiggy_backend/main.py" },
+    { "source": "/mcp", "destination": "/twiggy_backend/main.py" },
+    { "source": "/mcp/(.*)", "destination": "/twiggy_backend/main.py" },
+    { "source": "/((?!api|mcp).*)", "destination": "/index.html" }
+  ]
+}
