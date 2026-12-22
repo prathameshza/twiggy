@@ -111,6 +111,18 @@ export function ChatPanel({ onCartUpdate, onPreview, onOrderPlaced }: Props) {
   const [speakReplies, setSpeakReplies] = useState(false);
   const [voiceError, setVoiceError] = useState<string | null>(null);
   const [transcribing, setTranscribing] = useState(false);
+  const [voiceStatus, setVoiceStatus] = useState<string | null>(null);
+  const shrutiWorkerRef = useRef<Worker | null>(null);
+  const shrutiReadyRef = useRef(false);
+  const shrutiInitPromiseRef = useRef<Promise<boolean> | null>(null);
+  const shrutiWaitersRef = useRef(new Map<number, { resolve: (v: any) => void; reject: (e: Error) => void }>());
+  const shrutiNextIdRef = useRef(1);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const shrutiNodeRef = useRef<any>(null);
+  const shrutiSourceRef = useRef<any>(null);
+  const shrutiBlocksRef = useRef<Float32Array[]>([]);
+  const shrutiBusyRef = useRef(false);
+  const shrutiTimerRef = useRef<number | null>(null);
   const recognitionRef = useRef<any>(null);
   const mediaRecorderRef = useRef<any>(null);
   const mediaChunksRef = useRef<Blob[]>([]);
@@ -120,7 +132,7 @@ export function ChatPanel({ onCartUpdate, onPreview, onOrderPlaced }: Props) {
   const stopRequestedRef = useRef(false);
   const segmentTimerRef = useRef<number | null>(null);
   const mediaMimeRef = useRef('');
-  const voiceModeRef = useRef<'sr' | 'recorder' | null>(null);
+  const voiceModeRef = useRef<'sr' | 'recorder' | 'shruti' | null>(null);
   const srUnavailableRef = useRef(false);
   const segmentSeqRef = useRef(0);
   const nextAppendSeqRef = useRef(0);
@@ -179,9 +191,13 @@ export function ChatPanel({ onCartUpdate, onPreview, onOrderPlaced }: Props) {
   useEffect(() => () => {
     stopRequestedRef.current = true;
     if (segmentTimerRef.current) window.clearTimeout(segmentTimerRef.current);
+    if (shrutiTimerRef.current) window.clearInterval(shrutiTimerRef.current);
     try { mediaRecorderRef.current?.stop(); } catch { /* already stopped */ }
     try { recognitionRef.current?.stop(); } catch { /* already stopped */ }
+    try { shrutiNodeRef.current?.port.postMessage('stop'); } catch { /* already stopped */ }
     mediaStreamRef.current?.getTracks().forEach((t) => t.stop());
+    try { void audioCtxRef.current?.close(); } catch { /* already closed */ }
+    try { shrutiWorkerRef.current?.terminate(); } catch { /* already terminated */ }
   }, []);
 
   const appendTranscript = (text: string) => {
@@ -392,7 +408,176 @@ export function ChatPanel({ onCartUpdate, onPreview, onOrderPlaced }: Props) {
     }
   };
 
+  // Shruti (Udgam Labs, Apache-2.0): on-device Hindi+English+Hinglish STT.
+  // Engine WASM lives in public/shruti/needle; the 29.5 MB Hindi model is
+  // downloaded once from Hugging Face into Cache Storage by the worker.
+  const SHRUTI_MODEL_URL = 'https://huggingface.co/udgamlabs/Shruti/resolve/main/shruti.cact';
+  const SHRUTI_MODEL_SHA256 = 'b189e954aaed4a9fd41acbad3ac05e486381e96325b22a4c695b9ea5153d7065';
+  const SHRUTI_MODEL_BYTES = 29546527;
+
+  const ensureShruti = (): Promise<boolean> => {
+    if (shrutiReadyRef.current) return Promise.resolve(true);
+    if (shrutiInitPromiseRef.current) return shrutiInitPromiseRef.current;
+    shrutiInitPromiseRef.current = new Promise<boolean>((resolve) => {
+      try {
+        setVoiceStatus('Loading on-device voice model (one-time download, ~30 MB)…');
+        const worker = new Worker('/shruti-worker.js');
+        shrutiWorkerRef.current = worker;
+        worker.onmessage = (e: MessageEvent) => {
+          const m = e.data || {};
+          if (m.type === 'progress') {
+            const pct = m.total ? Math.round((m.loaded / m.total) * 100) : 0;
+            setVoiceStatus(`Downloading Shruti voice model… ${pct}%`);
+          } else if (m.type === 'ready') {
+            shrutiReadyRef.current = true;
+            setVoiceStatus(null);
+            resolve(true);
+          } else if (m.type === 'result' || m.type === 'error') {
+            const w = shrutiWaitersRef.current.get(m.id);
+            if (w) {
+              shrutiWaitersRef.current.delete(m.id);
+              if (m.type === 'result') w.resolve(m);
+              else w.reject(new Error(m.message || 'Shruti error'));
+            } else if (m.type === 'error') {
+              setVoiceStatus(null);
+              resolve(false);
+            }
+          }
+        };
+        worker.onerror = () => { setVoiceStatus(null); resolve(false); };
+        worker.postMessage({ type: 'init', url: SHRUTI_MODEL_URL, sha256: SHRUTI_MODEL_SHA256, bytes: SHRUTI_MODEL_BYTES });
+      } catch {
+        setVoiceStatus(null);
+        resolve(false);
+      }
+    });
+    return shrutiInitPromiseRef.current;
+  };
+
+  const shrutiTranscribe = (pcm16k: Float32Array): Promise<string> => new Promise((resolve, reject) => {
+    const worker = shrutiWorkerRef.current;
+    if (!worker) { reject(new Error('Shruti not ready')); return; }
+    const id = shrutiNextIdRef.current++;
+    shrutiWaitersRef.current.set(id, { resolve: (m: any) => resolve(m.text || ''), reject });
+    worker.postMessage({ type: 'transcribe', id, pcm: pcm16k, language: null }, [pcm16k.buffer]);
+  });
+
+  const wav16 = (pcm: Float32Array, rate: number): ArrayBuffer => {
+    const v = new DataView(new ArrayBuffer(44 + pcm.length * 2));
+    const text = (at: number, s: string) => { for (let i = 0; i < s.length; i++) v.setUint8(at + i, s.charCodeAt(i)); };
+    text(0, 'RIFF'); v.setUint32(4, 36 + pcm.length * 2, true); text(8, 'WAVE'); text(12, 'fmt ');
+    v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, rate, true);
+    v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); text(36, 'data');
+    v.setUint32(40, pcm.length * 2, true);
+    for (let i = 0; i < pcm.length; i++) v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, pcm[i])) * 0x7fff, true);
+    return v.buffer;
+  };
+
+  const decodeTo16k = async (data: ArrayBuffer): Promise<Float32Array> => {
+    const Offline = (window as any).OfflineAudioContext || (window as any).webkitOfflineAudioContext;
+    const audio = await new Offline(1, 1, 16000).decodeAudioData(data);
+    if (audio.sampleRate !== 16000) throw new Error('This browser could not convert the audio to 16 kHz.');
+    const out = new Float32Array(audio.length);
+    for (let c = 0; c < audio.numberOfChannels; c++) {
+      const d = audio.getChannelData(c);
+      for (let i = 0; i < d.length; i++) out[i] += d[i] / audio.numberOfChannels;
+    }
+    return out;
+  };
+
+  const shrutiSnapshotTranscribe = async (isFinal: boolean) => {
+    if (shrutiBusyRef.current) return;
+    const blocks = shrutiBlocksRef.current;
+    if (!blocks.length) return;
+    const rate = audioCtxRef.current?.sampleRate || 48000;
+    const totalLen = blocks.reduce((n, b) => n + b.length, 0);
+    if (totalLen < 0.3 * rate) return;
+    const snapshot = new Float32Array(totalLen);
+    let at = 0;
+    for (const b of blocks) { snapshot.set(b, at); at += b.length; }
+    shrutiBusyRef.current = true;
+    try {
+      const pcm16 = await decodeTo16k(wav16(snapshot, rate));
+      const text = (await shrutiTranscribe(pcm16)).trim();
+      if (text) {
+        const base = baseTranscriptRef.current;
+        setInput(base ? `${base} ${text}` : text);
+        setVoiceError(null);
+      }
+    } catch (e: any) {
+      if (isFinal) setVoiceError(`Voice transcription failed (${e?.message || 'error'}). Please type your order.`);
+    } finally {
+      shrutiBusyRef.current = false;
+    }
+  };
+
+  const startShrutiRecording = async (): Promise<boolean> => {
+    if (!(window as any).isSecureContext) {
+      setVoiceError('Voice input needs a secure page (https or localhost).');
+      return false;
+    }
+    if (!(await ensureShruti())) return false;
+    const AC = (window as any).AudioContext || (window as any).webkitAudioContext;
+    if (!AC) return false;
+    const ctx = new AC();
+    audioCtxRef.current = ctx;
+    const resumed = ctx.resume();
+    let media: MediaStream;
+    try {
+      media = await navigator.mediaDevices.getUserMedia({
+        audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      });
+    } catch (e) {
+      try { await ctx.close(); } catch { /* ignore */ }
+      audioCtxRef.current = null;
+      throw e;
+    }
+    await resumed;
+    await ctx.audioWorklet.addModule('/capture-worklet.js');
+    const node = new AudioWorkletNode(ctx, 'shruti-capture');
+    shrutiNodeRef.current = node;
+    shrutiBlocksRef.current = [];
+    node.port.onmessage = (e: MessageEvent) => { shrutiBlocksRef.current.push(e.data as Float32Array); };
+    const source = ctx.createMediaStreamSource(media);
+    shrutiSourceRef.current = source;
+    mediaStreamRef.current = media;
+    const mute = ctx.createGain();
+    mute.gain.value = 0;
+    source.connect(node);
+    node.connect(mute);
+    mute.connect(ctx.destination);
+    stopRequestedRef.current = false;
+    voiceModeRef.current = 'shruti';
+    listeningRef.current = true;
+    setListening(true);
+    shrutiTimerRef.current = window.setInterval(() => { void shrutiSnapshotTranscribe(false); }, 2500);
+    return true;
+  };
+
+  const stopShrutiRecording = async () => {
+    if (shrutiTimerRef.current) { window.clearInterval(shrutiTimerRef.current); shrutiTimerRef.current = null; }
+    try { shrutiNodeRef.current?.port.postMessage('stop'); } catch { /* already stopped */ }
+    await new Promise((r) => setTimeout(r, 80));
+    try { shrutiSourceRef.current?.disconnect(); } catch { /* already disconnected */ }
+    try { shrutiNodeRef.current?.disconnect(); } catch { /* already disconnected */ }
+    mediaStreamRef.current?.getTracks().forEach((t) => t.stop());
+    mediaStreamRef.current = null;
+    try { await audioCtxRef.current?.close(); } catch { /* already closed */ }
+    audioCtxRef.current = null;
+    shrutiNodeRef.current = null;
+    shrutiSourceRef.current = null;
+    listeningRef.current = false;
+    voiceModeRef.current = null;
+    setListening(false);
+    await shrutiSnapshotTranscribe(true);
+  };
+
   const stopVoiceCapture = () => {
+    if (voiceModeRef.current === 'shruti') {
+      stopRequestedRef.current = true;
+      void stopShrutiRecording();
+      return;
+    }
     stopRequestedRef.current = true;
     listeningRef.current = false;
     if (segmentTimerRef.current) { window.clearTimeout(segmentTimerRef.current); segmentTimerRef.current = null; }
@@ -412,7 +597,26 @@ export function ChatPanel({ onCartUpdate, onPreview, onOrderPlaced }: Props) {
     nextAppendSeqRef.current = 0;
     segmentResultsRef.current.clear();
     pendingUploadsRef.current = 0;
-    // Primary: live SpeechRecognition word-by-word interim captions.
+    // Primary: Shruti on-device live transcription (Hindi+English+Hinglish,
+    // no server, no quota). Falls through to SpeechRecognition/chunked
+    // recording only if the engine/model cannot load in this browser.
+    try {
+      if (await startShrutiRecording()) return;
+    } catch (e: any) {
+      const name = e?.name as string | undefined;
+      setVoiceError(
+        name === 'NotAllowedError' || name === 'SecurityError'
+          ? 'Microphone permission denied — allow microphone access for this site in your browser settings, then try again.'
+          : name === 'NotFoundError' || name === 'OverconstrainedError'
+            ? 'No microphone found — connect a mic and try again.'
+            : 'Could not start the microphone — please try again.',
+      );
+      voiceModeRef.current = null;
+      listeningRef.current = false;
+      setListening(false);
+      return;
+    }
+    // Fallback: live SpeechRecognition word-by-word interim captions.
     // Once its service has failed with a network error this session, go
     // straight to chunked recording instead of retrying it on every tap.
     const SR = (window as unknown as { SpeechRecognition?: any; webkitSpeechRecognition?: any }).SpeechRecognition
@@ -579,9 +783,9 @@ export function ChatPanel({ onCartUpdate, onPreview, onOrderPlaced }: Props) {
         </div>
       )}
 
-      {(listening || transcribing || voiceError) && (
+      {(listening || transcribing || voiceError || voiceStatus) && (
         <div className={voiceError ? 'voice-error' : 'voice-status'} role="status">
-          {voiceError || (transcribing && !listening ? 'Transcribing your voice…' : 'Listening… speak now in English or Hinglish, then tap the mic to stop.')}
+          {voiceError || voiceStatus || (transcribing && !listening ? 'Transcribing your voice…' : 'Listening… speak now in English or Hinglish, then tap the mic to stop.')}
         </div>
       )}
 
