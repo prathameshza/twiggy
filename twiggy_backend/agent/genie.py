@@ -11,7 +11,7 @@ from twiggy_backend.services import commerce_service
 from twiggy_backend.services.guardrails import GuardrailError
 from twiggy_backend.services.llm_provider import call_gemini, call_nvidia_nim
 
-MAX_TOOL_ROUNDS = 6
+MAX_TOOL_ROUNDS = 10
 
 # Exact tool schemas matching the 8 MCP tools (+ update/remove cart convenience for multi-turn UX)
 TOOL_DECLARATIONS: list[dict[str, Any]] = [
@@ -209,6 +209,41 @@ def _select_provider(preferred: str | None = None) -> str:
     return "gemini"
 
 
+def _fallback_summary(user: dict[str, Any], tool_trace: list[dict[str, Any]]) -> str:
+    """Friendly, specific summary when the LLM loop ends without a final text.
+
+    Deterministic (no extra LLM call): summarises the placed order or the
+    current cart from this turn's tool trace so the user never sees a
+    generic placeholder line.
+    """
+    placed_ids = [
+        t["result"]["id"]
+        for t in tool_trace
+        if t.get("name") == "place_order" and isinstance(t.get("result"), dict) and t["result"].get("id")
+    ]
+    if placed_ids:
+        return f"Your order {placed_ids[-1]} is placed! Track it live in the orders panel, or ask me for a status update."
+
+    try:
+        cart = commerce_service.view_cart(user)
+    except Exception:
+        cart = None
+    if cart and not cart.get("empty"):
+        items_text = ", ".join(f"{i['quantity']}x {i['name']}" for i in cart["items"])
+        return (
+            f"I've set up your cart above: {items_text} from {cart.get('restaurant_name')} — "
+            f"total ₹{cart['total']} (incl. ₹{cart['delivery_fee']} delivery), ETA ~{cart['eta_minutes']} min "
+            f"to {cart.get('delivery_address') or user.get('address', 'your saved address')}. "
+            'Say "yes confirm" and I\'ll preview and place it, or tell me any changes.'
+        )
+
+    if tool_trace:
+        names = ", ".join(t["name"] for t in tool_trace)
+        return f"I've checked a few options for you ({names}) — tell me which dish or cuisine you'd like and I'll add it to your cart."
+
+    return "I couldn't put together a recommendation just yet — try telling me a cuisine, a spice level, or a budget (e.g. \"spicy veg under ₹300\")."
+
+
 def run_genie_turn(
     user: dict[str, Any],
     message: str,
@@ -331,7 +366,7 @@ def run_genie_turn(
                 )
 
     if not final_text:
-        final_text = "I've updated your request above. Let me know what you'd like to do next!"
+        final_text = _fallback_summary(user, tool_trace)
 
     if persist:
         save_chat_message(user["id"], session_id, "assistant", final_text, tool_trace=tool_trace)
