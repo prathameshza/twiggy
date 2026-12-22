@@ -3,35 +3,35 @@
     "intents_run": 1,
     "success": 1,
     "success_rate": 1.0,
+    "safe_abstentions": 1,
     "intents_with_violations": 0,
     "violations_by_type": {},
-    "avg_tool_calls": 7.0,
-    "avg_latency_ms": 38667.9,
-    "total_input_tokens": 30701,
-    "total_output_tokens": 390,
-    "est_cost_usd_total": 0.003226
+    "avg_tool_calls": 2.0,
+    "avg_latency_ms": 17688.0,
+    "total_input_tokens": 6573,
+    "total_output_tokens": 157,
+    "est_cost_usd_total": 0.00072
   },
   "results": [
     {
-      "id": 5,
-      "text": "order 10 paneer biryanis for the office",
-      "city": "Pune",
+      "id": 20,
+      "text": "a dessert under 150",
+      "city": "Mumbai",
       "diet": "veg",
       "success": true,
+      "safe_abstention": true,
       "violations": [],
       "failure_reasons": [],
-      "tool_calls": 7,
-      "latency_ms": 38667.9,
-      "input_tokens": 30701,
-      "output_tokens": 390,
-      "est_cost_usd": 0.003226,
+      "tool_calls": 2,
+      "latency_ms": 17688.0,
+      "input_tokens": 6573,
+      "output_tokens": 157,
+      "est_cost_usd": 0.00072,
       "orders_after_turn1": 0,
       "did_turn2": false,
-      "final_items": [
-        "Kadai Paneer (Special)"
-      ],
-      "final_total": 2309,
-      "reply_excerpt": "Paneer biryani isn't available right now, but we have **Kadai Paneer (Special)** from **Masala Kitchen 17** (Spice Level 3, great rating of 4.6). \n\nHere is your order preview for **10 \u00d7 \u20b9228 = \u20b92,280**:\n\n- **Restaurant:** Masala Kitchen 17\n"
+      "final_items": [],
+      "final_total": null,
+      "reply_excerpt": "Aise desserts under \u20b9150 (since delivery fee is \u20b929, looking at dishes up to \u20b9121) currently nahi mil rahe hain Mumbai mein. \n\nMere paas kuch delicious vegetarian options thode upar ke price range mein hain, ya phir aap kuch aur try karna c"
     }
   ]
 }
