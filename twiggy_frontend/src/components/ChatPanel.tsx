@@ -52,7 +52,8 @@ function summarizeResult(entry: ToolTraceEntry): string {
     case 'add_to_cart':
     case 'update_cart_item': {
       const items = (r.items || []).map((i: any) => `${i.quantity}x ${i.name}`).join(', ');
-      return `${items || 'Cart updated'}${r.total ? ` · ₹${r.total}` : ''}`;
+      const rests = Array.isArray(r.restaurants) && r.restaurants.length > 1 ? ` · ${r.restaurants.length} restaurants` : '';
+      return `${items || 'Cart updated'}${r.total ? ` · ₹${r.total}` : ''}${rests}`;
     }
     case 'view_cart':
       return r.empty ? 'Cart is empty' : `${(r.items || []).length} item(s) · ₹${r.total}`;

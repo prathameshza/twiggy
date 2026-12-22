@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Flame } from 'lucide-react';
 import { api } from '../api/client';
-import type { CartState, Order, OrderPreview } from '../types';
+import type { CartItem, CartState, Order, OrderPreview } from '../types';
 
 interface Props {
   cart: CartState;
@@ -47,8 +47,9 @@ export function CartPanel({ cart, preview, onCartChange, onPreviewChange, onOrde
     setBusy(true);
     setError(null);
     try {
-      const order = await api.placeOrder(preview.confirmation_id, highValAck);
-      onOrderPlaced(order);
+      const placed: any = await api.placeOrder(preview.confirmation_id, highValAck);
+      if (Array.isArray(placed.orders)) placed.orders.forEach((o: Order) => onOrderPlaced(o));
+      else onOrderPlaced(placed);
       onPreviewChange(null);
       setHighValAck(false);
       onCartChange(await api.getCart());
@@ -58,6 +59,34 @@ export function CartPanel({ cart, preview, onCartChange, onPreviewChange, onOrde
       setBusy(false);
     }
   };
+
+  const renderItem = (item: CartItem) => (
+    <div key={item.dish_id} className="cart-item">
+      <div style={{ minWidth: 0 }}>
+        <div style={{ fontSize: 13, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 7 }}>
+          <span className={`veg-mark ${item.veg_type === 'veg' ? 'veg-mark-veg' : 'veg-mark-nonveg'}`} title={item.veg_type === 'veg' ? 'Vegetarian' : item.veg_type} aria-label={item.veg_type}><span /></span>
+          {item.name}
+        </div>
+        <div style={{ fontSize: 12, color: 'var(--muted)', display: 'flex', alignItems: 'center', gap: 6, marginTop: 2 }}>
+          ₹{item.unit_price}
+          <span className="spice-flames" aria-label={`Spice ${item.spice_level} of 5`}>
+            {[0, 1, 2, 3, 4].map((i) => (
+              <Flame key={i} size={11} className={i < item.spice_level ? 'flame-on' : 'flame-off'} fill={i < item.spice_level ? 'currentColor' : 'none'} />
+            ))}
+          </span>
+        </div>
+      </div>
+      <div className="qty-controls">
+        <button onClick={() => handleQty(item.dish_id, item.quantity - 1)}>-</button>
+        <span style={{ fontSize: 13, minWidth: 16, textAlign: 'center' }}>{item.quantity}</span>
+        <button onClick={() => handleQty(item.dish_id, item.quantity + 1)}>+</button>
+      </div>
+    </div>
+  );
+
+  const groups = cart.restaurants && cart.restaurants.length > 0
+    ? cart.restaurants
+    : [{ restaurant_id: cart.restaurant_id || '', restaurant_name: cart.restaurant_name || '', items: cart.items, subtotal: cart.subtotal, delivery_fee: cart.delivery_fee, total: cart.total, eta_minutes: cart.eta_minutes }];
 
   return (
     <div className="card">
@@ -74,35 +103,21 @@ export function CartPanel({ cart, preview, onCartChange, onPreviewChange, onOrde
         </div>
       ) : (
         <>
-          <div style={{ fontSize: 12, color: 'var(--muted)', marginBottom: 6 }}>
-            {cart.restaurant_name}
-          </div>
-          {cart.items.map((item) => (
-            <div key={item.dish_id} className="cart-item">
-              <div style={{ minWidth: 0 }}>
-                <div style={{ fontSize: 13, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 7 }}>
-                  <span className={`veg-mark ${item.veg_type === 'veg' ? 'veg-mark-veg' : 'veg-mark-nonveg'}`} title={item.veg_type === 'veg' ? 'Vegetarian' : item.veg_type} aria-label={item.veg_type}><span /></span>
-                  {item.name}
-                </div>
-                <div style={{ fontSize: 12, color: 'var(--muted)', display: 'flex', alignItems: 'center', gap: 6, marginTop: 2 }}>
-                  ₹{item.unit_price}
-                  <span className="spice-flames" aria-label={`Spice ${item.spice_level} of 5`}>
-                    {[0, 1, 2, 3, 4].map((i) => (
-                      <Flame key={i} size={11} className={i < item.spice_level ? 'flame-on' : 'flame-off'} fill={i < item.spice_level ? 'currentColor' : 'none'} />
-                    ))}
-                  </span>
-                </div>
+          {groups.map((group) => (
+            <div key={group.restaurant_id} className="cart-group">
+              <div className="cart-group-head">
+                <span>{group.restaurant_name}</span>
+                <span className="badge badge-accent">{group.eta_minutes} min</span>
               </div>
-              <div className="qty-controls">
-                <button onClick={() => handleQty(item.dish_id, item.quantity - 1)}>-</button>
-                <span style={{ fontSize: 13, minWidth: 16, textAlign: 'center' }}>{item.quantity}</span>
-                <button onClick={() => handleQty(item.dish_id, item.quantity + 1)}>+</button>
-              </div>
+              {group.items.map(renderItem)}
             </div>
           ))}
 
           <div className="summary-row"><span>Subtotal</span><span>₹{cart.subtotal}</span></div>
-          <div className="summary-row"><span>Delivery fee</span><span>₹{cart.delivery_fee}</span></div>
+          <div className="summary-row">
+            <span>{groups.length > 1 ? `Delivery fee (₹29 × ${groups.length} restaurants)` : 'Delivery fee'}</span>
+            <span>₹{cart.delivery_fee}</span>
+          </div>
           <div className="summary-row summary-total"><span>Total</span><span>₹{cart.total}</span></div>
 
           {!preview ? (
@@ -113,6 +128,9 @@ export function CartPanel({ cart, preview, onCartChange, onPreviewChange, onOrde
             <div style={{ marginTop: 12, padding: 10, borderRadius: 8, background: 'var(--surface)', border: '1px solid var(--accent)' }}>
               <div style={{ fontSize: 12, fontWeight: 700, color: '#ffb391' }}>Confirmation Ready (5 min TTL)</div>
               <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 4 }}>
+                {preview.restaurants && preview.restaurants.length > 1
+                  ? `${preview.restaurants.length} restaurants · `
+                  : ''}
                 Delivering to: {preview.delivery_address}
               </div>
               {preview.requires_high_value_ack && (

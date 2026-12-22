@@ -14,6 +14,7 @@ export interface UserProfile {
 export interface CartItem {
   dish_id: string;
   restaurant_id: string;
+  restaurant_name?: string;
   name: string;
   quantity: number;
   unit_price: number;
@@ -24,11 +25,24 @@ export interface CartItem {
   notes: string;
 }
 
+export interface CartGroup {
+  restaurant_id: string;
+  restaurant_name: string;
+  restaurant_is_open?: boolean;
+  items: CartItem[];
+  subtotal: number;
+  delivery_fee: number;
+  total: number;
+  distance_km?: number;
+  eta_minutes: number;
+}
+
 export interface CartState {
   empty: boolean;
   restaurant_id: string | null;
   restaurant_name: string | null;
   restaurant_is_open?: boolean;
+  restaurants?: CartGroup[];
   items: CartItem[];
   subtotal: number;
   delivery_fee: number;
@@ -42,8 +56,9 @@ export interface CartState {
 export interface OrderPreview {
   confirmation_id: string;
   expires_at: string;
-  restaurant_id: string;
+  restaurant_id: string | null;
   restaurant_name: string;
+  restaurants?: CartGroup[];
   delivery_address: string;
   items: CartItem[];
   subtotal: number;

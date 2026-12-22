@@ -95,6 +95,10 @@ CREATE TABLE IF NOT EXISTS order_confirmations (
 
 CREATE INDEX IF NOT EXISTS idx_confirmations_user ON order_confirmations (user_id);
 
+-- Multi-restaurant carts: a confirmation may span several restaurants
+-- (restaurant_id is set only for single-restaurant previews).
+ALTER TABLE order_confirmations ALTER COLUMN restaurant_id DROP NOT NULL;
+
 -- 6. Orders (M2 — lifecycle computed deterministically from placed_at)
 CREATE TABLE IF NOT EXISTS orders (
     id                  TEXT PRIMARY KEY,               -- e.g. 'ORD-8F3A12BC'

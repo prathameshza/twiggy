@@ -53,7 +53,7 @@ TOOL_DECLARATIONS: list[dict[str, Any]] = [
     },
     {
         "name": "add_to_cart",
-        "description": "Add a dish to the user's cart. Hard guardrails block allergens, diet violations, and closed restaurants.",
+        "description": "Add a dish to the user's cart. Items from multiple restaurants accumulate in one cart; only pass replace_cart=true when the user explicitly asks to clear/switch the cart. Hard guardrails block allergens, diet violations, and closed restaurants.",
         "parameters": {
             "type": "object",
             "properties": {

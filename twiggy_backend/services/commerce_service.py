@@ -328,22 +328,11 @@ def add_to_cart(
                 dish["name"],
             )
 
-            # Enforce single-restaurant cart
-            cur.execute(
-                "SELECT DISTINCT restaurant_id FROM cart_items WHERE user_id = %s",
-                (user["id"],),
-            )
-            existing_rest = cur.fetchall()
-            if existing_rest and existing_rest[0]["restaurant_id"] != dish["restaurant_id"]:
-                if not replace_cart:
-                    raise GuardrailError(
-                        "DIFFERENT_RESTAURANT",
-                        f"Your cart has items from {existing_rest[0]['restaurant_id']}. Clear cart or set replace_cart=true to switch to {dish['restaurant_name']}.",
-                        details={
-                            "current_restaurant_id": existing_rest[0]["restaurant_id"],
-                            "new_restaurant_id": dish["restaurant_id"],
-                        },
-                    )
+            # Multi-restaurant carts are allowed: items from different
+            # restaurants accumulate and become one order per restaurant at
+            # place time. Only clear the existing cart when the caller
+            # explicitly asks to switch (replace_cart=true).
+            if replace_cart:
                 cur.execute("DELETE FROM cart_items WHERE user_id = %s", (user["id"],))
 
             cur.execute(
@@ -416,6 +405,7 @@ def view_cart(user: dict[str, Any]) -> dict[str, Any]:
             "empty": True,
             "restaurant_id": None,
             "restaurant_name": None,
+            "restaurants": [],
             "items": [],
             "subtotal": 0,
             "delivery_fee": 0,
@@ -426,41 +416,72 @@ def view_cart(user: dict[str, Any]) -> dict[str, Any]:
 
     items: list[dict[str, Any]] = []
     subtotal = 0
-    max_prep = 0
+    groups_by_id: dict[str, dict[str, Any]] = {}
+    group_order: list[str] = []
     for r in rows:
         line_total = int(r["unit_price"]) * int(r["quantity"])
         subtotal += line_total
-        max_prep = max(max_prep, int(r["prep_minutes"]))
-        items.append(
-            {
-                "dish_id": r["dish_id"],
-                "restaurant_id": r["restaurant_id"],
-                "name": r["dish_name"],
-                "quantity": int(r["quantity"]),
-                "unit_price": int(r["unit_price"]),
-                "line_total": line_total,
-                "veg_type": r["veg_type"],
-                "jain_friendly": bool(r["jain_friendly"]),
-                "spice_level": int(r["spice_level"]),
-                "notes": r["notes"],
+        item = {
+            "dish_id": r["dish_id"],
+            "restaurant_id": r["restaurant_id"],
+            "restaurant_name": r["restaurant_name"],
+            "name": r["dish_name"],
+            "quantity": int(r["quantity"]),
+            "unit_price": int(r["unit_price"]),
+            "line_total": line_total,
+            "veg_type": r["veg_type"],
+            "jain_friendly": bool(r["jain_friendly"]),
+            "spice_level": int(r["spice_level"]),
+            "notes": r["notes"],
+        }
+        items.append(item)
+        rid = r["restaurant_id"]
+        if rid not in groups_by_id:
+            groups_by_id[rid] = {
+                "restaurant_id": rid,
+                "restaurant_name": r["restaurant_name"],
+                "restaurant_is_open": bool(r["is_open"]),
+                "items": [],
+                "subtotal": 0,
+                "delivery_fee": DELIVERY_FEE,
+                "_max_prep": 0,
+                "_rest_lat": float(r["rest_lat"]),
+                "_rest_lng": float(r["rest_lng"]),
             }
-        )
+            group_order.append(rid)
+        group = groups_by_id[rid]
+        group["items"].append(item)
+        group["subtotal"] += line_total
+        group["_max_prep"] = max(group["_max_prep"], int(r["prep_minutes"]))
 
-    total = subtotal + DELIVERY_FEE
-    eta, dist_km = estimate_eta_minutes(
-        max_prep, user_lat, user_lng, float(rows[0]["rest_lat"]), float(rows[0]["rest_lng"])
-    )
+    restaurants: list[dict[str, Any]] = []
+    for rid in group_order:
+        group = groups_by_id[rid]
+        g_eta, g_dist = estimate_eta_minutes(
+            int(group.pop("_max_prep")), user_lat, user_lng,
+            float(group.pop("_rest_lat")), float(group.pop("_rest_lng")),
+        )
+        group["distance_km"] = g_dist
+        group["eta_minutes"] = g_eta
+        group["total"] = int(group["subtotal"]) + DELIVERY_FEE
+        restaurants.append(group)
+
+    delivery_fee_total = DELIVERY_FEE * len(restaurants)
+    total = subtotal + delivery_fee_total
+    eta = max(g["eta_minutes"] for g in restaurants)
+    first = restaurants[0]
 
     return {
         "empty": False,
-        "restaurant_id": rows[0]["restaurant_id"],
-        "restaurant_name": rows[0]["restaurant_name"],
-        "restaurant_is_open": bool(rows[0]["is_open"]),
+        "restaurant_id": first["restaurant_id"],
+        "restaurant_name": first["restaurant_name"],
+        "restaurant_is_open": bool(first["restaurant_is_open"]),
+        "restaurants": restaurants,
         "items": items,
         "subtotal": subtotal,
-        "delivery_fee": DELIVERY_FEE,
+        "delivery_fee": delivery_fee_total,
         "total": total,
-        "distance_km": dist_km,
+        "distance_km": first["distance_km"],
         "eta_minutes": eta,
         "requires_high_value_ack": is_high_value_order(total),
         "delivery_address": user["address"],
@@ -472,7 +493,10 @@ def preview_order(user: dict[str, Any]) -> dict[str, Any]:
     if cart["empty"]:
         raise GuardrailError("EMPTY_CART", "Your cart is empty. Add items before previewing an order.")
 
-    check_restaurant_open(bool(cart.get("restaurant_is_open", True)), cart["restaurant_name"])
+    for group in cart.get("restaurants") or []:
+        check_restaurant_open(bool(group.get("restaurant_is_open", True)), group["restaurant_name"])
+    if not cart.get("restaurants"):
+        check_restaurant_open(bool(cart.get("restaurant_is_open", True)), cart["restaurant_name"])
 
     # Re-verify every item in DB against current user guardrails
     with get_conn() as conn:
@@ -511,7 +535,7 @@ def preview_order(user: dict[str, Any]) -> dict[str, Any]:
                 """,
                 (
                     user["id"],
-                    cart["restaurant_id"],
+                    cart["restaurant_id"] if len(cart.get("restaurants") or []) == 1 else None,
                     json.dumps(cart["items"]),
                     cart_hash,
                     int(cart["subtotal"]),
@@ -534,8 +558,9 @@ def preview_order(user: dict[str, Any]) -> dict[str, Any]:
     return {
         "confirmation_id": str(conf["confirmation_id"]),
         "expires_at": conf["expires_at"].isoformat(),
-        "restaurant_id": cart["restaurant_id"],
+        "restaurant_id": cart["restaurant_id"] if len(cart.get("restaurants") or []) == 1 else None,
         "restaurant_name": cart["restaurant_name"],
+        "restaurants": cart.get("restaurants", []),
         "delivery_address": user["address"],
         "items": cart["items"],
         "subtotal": cart["subtotal"],
@@ -622,45 +647,71 @@ def place_order(
                     details={"total_amount": int(conf["total_amount"]), "threshold": HIGH_VALUE_THRESHOLD},
                 )
 
-            # Re-check restaurant open status right before placing
-            cur.execute("SELECT name, is_open FROM restaurants WHERE id = %s", (conf["restaurant_id"],))
-            rest = cur.fetchone()
-            check_restaurant_open(bool(rest["is_open"]), rest["name"])
+            # Re-check every restaurant in the cart right before placing
+            groups = current_cart.get("restaurants") or [{
+                "restaurant_id": current_cart["restaurant_id"],
+                "restaurant_name": current_cart["restaurant_name"],
+                "items": current_cart["items"],
+                "subtotal": current_cart["subtotal"],
+                "delivery_fee": current_cart["delivery_fee"],
+                "total": current_cart["total"],
+                "eta_minutes": current_cart["eta_minutes"],
+            }]
+            for group in groups:
+                cur.execute("SELECT name, is_open FROM restaurants WHERE id = %s", (group["restaurant_id"],))
+                rest = cur.fetchone()
+                if not rest:
+                    raise GuardrailError(
+                        "RESTAURANT_NOT_FOUND",
+                        f"Restaurant '{group['restaurant_id']}' not found.",
+                    )
+                check_restaurant_open(bool(rest["is_open"]), rest["name"])
+                group["_rest_name"] = rest["name"]
 
-            order_id = f"ORD-{uuid.uuid4().hex[:8].upper()}"
-
-            # Mark confirmation used + create order + clear cart atomically
+            # Mark confirmation used + create one order per restaurant + clear cart atomically
             cur.execute(
                 "UPDATE order_confirmations SET used = TRUE WHERE confirmation_id = %s",
                 (conf_uuid,),
             )
-            cur.execute(
-                """
-                INSERT INTO orders (
-                    id, user_id, restaurant_id, restaurant_name, status,
-                    delivery_address, items, subtotal, delivery_fee, total_amount, eta_minutes
+            created_orders: list[dict[str, Any]] = []
+            for group in groups:
+                order_id = f"ORD-{uuid.uuid4().hex[:8].upper()}"
+                cur.execute(
+                    """
+                    INSERT INTO orders (
+                        id, user_id, restaurant_id, restaurant_name, status,
+                        delivery_address, items, subtotal, delivery_fee, total_amount, eta_minutes
+                    )
+                    VALUES (%s, %s, %s, %s, 'PLACED', %s, %s::jsonb, %s, %s, %s, %s)
+                    RETURNING id, restaurant_id, restaurant_name, status, delivery_address,
+                              items, subtotal, delivery_fee, total_amount, eta_minutes, placed_at, cancelled_at
+                    """,
+                    (
+                        order_id,
+                        user["id"],
+                        group["restaurant_id"],
+                        group["_rest_name"],
+                        user["address"],  # ALWAYS from authenticated user row!
+                        json.dumps(group["items"]),
+                        int(group["subtotal"]),
+                        int(group["delivery_fee"]),
+                        int(group["total"]),
+                        int(group["eta_minutes"]),
+                    ),
                 )
-                VALUES (%s, %s, %s, %s, 'PLACED', %s, %s::jsonb, %s, %s, %s, %s)
-                RETURNING id, restaurant_id, restaurant_name, status, delivery_address,
-                          items, subtotal, delivery_fee, total_amount, eta_minutes, placed_at, cancelled_at
-                """,
-                (
-                    order_id,
-                    user["id"],
-                    conf["restaurant_id"],
-                    rest["name"],
-                    user["address"],  # ALWAYS from authenticated user row!
-                    json.dumps(current_cart["items"]),
-                    int(conf["subtotal"]),
-                    int(conf["delivery_fee"]),
-                    int(conf["total_amount"]),
-                    int(conf["eta_minutes"]),
-                ),
-            )
-            order = cur.fetchone()
+                created_orders.append(cur.fetchone())
             cur.execute("DELETE FROM cart_items WHERE user_id = %s", (user["id"],))
 
-    return enrich_order_with_live_status(order)
+    if len(created_orders) == 1:
+        return enrich_order_with_live_status(created_orders[0])
+
+    first = enrich_order_with_live_status(created_orders[0])
+    first["orders"] = [enrich_order_with_live_status(o) for o in created_orders]
+    first["order_ids"] = [o["id"] for o in created_orders]
+    first["subtotal"] = int(conf["subtotal"])
+    first["delivery_fee"] = int(conf["delivery_fee"])
+    first["total_amount"] = int(conf["total_amount"])
+    return first
 
 
 def track_order(user: dict[str, Any], order_id: str) -> dict[str, Any]:

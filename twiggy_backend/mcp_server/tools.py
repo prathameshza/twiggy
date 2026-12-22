@@ -84,6 +84,9 @@ def add_to_cart(
 ) -> dict[str, Any]:
     """Add a dish to the authenticated user's cart.
 
+    Items from multiple restaurants accumulate in one cart (placing creates
+    one order per restaurant). Pass replace_cart=true ONLY when the user
+    explicitly asks to clear/switch the cart.
     Hard guardrails enforced in code: blocks user allergens, diet violations, and closed restaurants.
     """
     user = get_mcp_user()
