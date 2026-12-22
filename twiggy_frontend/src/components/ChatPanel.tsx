@@ -3,7 +3,7 @@ import {
   AlertTriangle, BookOpen, Bot, ClipboardCheck, Eye, Mic, MicOff, PackageCheck,
   Search, Send, ShoppingCart, Trash2, Truck, UtensilsCrossed, Volume2, VolumeX, Wrench, XCircle,
 } from 'lucide-react';
-import { api, streamChat } from '../api/client';
+import { api, getToken, streamChat } from '../api/client';
 import type { CartState, ChatMessage, Order, OrderPreview, ToolTraceEntry } from '../types';
 
 interface Props {
@@ -109,8 +109,18 @@ export function ChatPanel({ onCartUpdate, onPreview, onOrderPlaced }: Props) {
   const [listening, setListening] = useState(false);
   const [speakReplies, setSpeakReplies] = useState(false);
   const [voiceError, setVoiceError] = useState<string | null>(null);
+  const [transcribing, setTranscribing] = useState(false);
   const recognitionRef = useRef<any>(null);
+  const mediaRecorderRef = useRef<any>(null);
+  const mediaChunksRef = useRef<Blob[]>([]);
+  const mediaStreamRef = useRef<MediaStream | null>(null);
   const baseTranscriptRef = useRef('');
+  const listeningRef = useRef(false);
+  const stopRequestedRef = useRef(false);
+  const segmentTimerRef = useRef<number | null>(null);
+  const uploadQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const mediaMimeRef = useRef('');
+  const voiceModeRef = useRef<'sr' | 'recorder' | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -141,22 +151,99 @@ export function ChatPanel({ onCartUpdate, onPreview, onOrderPlaced }: Props) {
   };
 
   useEffect(() => () => {
+    stopRequestedRef.current = true;
+    if (segmentTimerRef.current) window.clearTimeout(segmentTimerRef.current);
+    try { mediaRecorderRef.current?.stop(); } catch { /* already stopped */ }
     try { recognitionRef.current?.stop(); } catch { /* already stopped */ }
+    mediaStreamRef.current?.getTracks().forEach((t) => t.stop());
   }, []);
 
-  const toggleVoiceInput = () => {
+  const appendTranscript = (text: string) => {
+    const clean = text.trim();
+    if (!clean || /^\d{1,2}:\d{2}(:\d{2})?$/.test(clean)) return;
+    baseTranscriptRef.current = baseTranscriptRef.current ? `${baseTranscriptRef.current} ${clean}` : clean;
+    setInput(baseTranscriptRef.current);
+  };
+
+  const transcribeSegment = async (blob: Blob) => {
+    setTranscribing(true);
+    try {
+      const form = new FormData();
+      const ext = blob.type.includes('mp4') ? 'm4a' : blob.type.includes('ogg') ? 'ogg' : 'webm';
+      form.append('file', blob, `voice.${ext}`);
+      const token = getToken();
+      const res = await fetch('/api/chat/transcribe', {
+        method: 'POST',
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+        body: form,
+      });
+      if (!res.ok) {
+        let msg = `Transcription failed (${res.status})`;
+        try {
+          const data = await res.json();
+          msg = data?.detail?.message || data?.detail || msg;
+        } catch { /* keep default message */ }
+        setVoiceError(typeof msg === 'string' ? msg : 'Transcription failed — please try again or type your order.');
+        return;
+      }
+      const data = await res.json();
+      appendTranscript(data.text || '');
+    } catch {
+      setVoiceError('Transcription network error — check your connection and try again.');
+    } finally {
+      setTranscribing(false);
+    }
+  };
+
+  const startSegment = () => {
+    const stream = mediaStreamRef.current;
+    if (!stream) return;
+    const mime = mediaMimeRef.current;
+    const rec: any = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
+    mediaChunksRef.current = [];
+    rec.ondataavailable = (e: any) => { if (e.data?.size) mediaChunksRef.current.push(e.data); };
+    rec.onstop = () => {
+      if (segmentTimerRef.current) { window.clearTimeout(segmentTimerRef.current); segmentTimerRef.current = null; }
+      mediaRecorderRef.current = null;
+      const blob = new Blob(mediaChunksRef.current, { type: mime || rec.mimeType || 'audio/webm' });
+      mediaChunksRef.current = [];
+      if (blob.size > 0) {
+        uploadQueueRef.current = uploadQueueRef.current.then(() => transcribeSegment(blob)).catch(() => {});
+      }
+      if (listeningRef.current && !stopRequestedRef.current) {
+        startSegment();
+      } else {
+        listeningRef.current = false;
+        setListening(false);
+      }
+    };
+    mediaRecorderRef.current = rec;
+    rec.start();
+    segmentTimerRef.current = window.setTimeout(() => {
+      if (rec.state === 'recording') { try { rec.stop(); } catch { /* already stopped */ } }
+    }, 2000);
+  };
+
+  const startRecording = async () => {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    mediaStreamRef.current = stream;
+    mediaMimeRef.current = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/mp4'].find((m) => {
+      try { return MediaRecorder.isTypeSupported(m); } catch { return false; }
+    }) || '';
+    stopRequestedRef.current = false;
+    voiceModeRef.current = 'recorder';
+    listeningRef.current = true;
+    setListening(true);
+    startSegment();
+  };
+
+  const startSpeechRecognition = () => {
     const SR = (window as unknown as { SpeechRecognition?: any; webkitSpeechRecognition?: any }).SpeechRecognition
       || (window as unknown as { webkitSpeechRecognition?: any }).webkitSpeechRecognition;
     if (!SR) {
       setVoiceError('Voice input is not supported in this browser. Try Chrome or Edge.');
       return;
     }
-    if (listening) {
-      try { recognitionRef.current?.stop(); } catch { /* onend resets state */ }
-      return;
-    }
-    setVoiceError(null);
-    baseTranscriptRef.current = input.trim();
     const rec = new SR();
     rec.lang = 'en-IN';
     rec.continuous = true;
@@ -164,7 +251,7 @@ export function ChatPanel({ onCartUpdate, onPreview, onOrderPlaced }: Props) {
     rec.maxAlternatives = 1;
     rec.onresult = (event: any) => {
       let interim = '';
-      for (let i = event.resultIndex; i < event.results.length; i++) {
+      for (let i = event.resultIndex; i < event.resultIndex + (event.results?.length || 0) && i < event.results.length; i++) {
         const res = event.results[i];
         const txt = res?.[0]?.transcript || '';
         if (res?.isFinal) {
@@ -180,34 +267,109 @@ export function ChatPanel({ onCartUpdate, onPreview, onOrderPlaced }: Props) {
     };
     rec.onerror = (event: any) => {
       const code = event?.error as string | undefined;
+      recognitionRef.current = null;
+      // Chrome's speech service unreachable (blocked/offline/Brave): seamlessly
+      // fall back to live chunked MediaRecorder transcription — still word-by-word
+      // as each 2s segment completes, without the user tapping again.
+      if ((code === 'network' || code === 'service-not-allowed') && !stopRequestedRef.current) {
+        void startRecording().catch((e: any) => {
+          const name = e?.name as string | undefined;
+          setVoiceError(
+            name === 'NotAllowedError' || name === 'SecurityError'
+              ? 'Microphone permission denied — allow microphone access for this site in your browser settings, then try again.'
+              : 'Could not start the microphone — please try again.',
+          );
+          voiceModeRef.current = null;
+          listeningRef.current = false;
+          setListening(false);
+        });
+        return;
+      }
       if (code && code !== 'aborted') {
         setVoiceError(
-          code === 'not-allowed' || code === 'service-not-allowed'
+          code === 'not-allowed'
             ? 'Microphone permission denied — allow microphone access for this site in your browser settings, then try again.'
             : code === 'no-speech'
-              ? "Didn't catch that — tap the mic and try again."
-              : code === 'network'
-                ? 'Speech service network error — check your connection and try again.'
-                : `Voice input error: ${code}`,
+              ? "Didn't catch that — keep speaking, or tap the mic again."
+              : `Voice input error: ${code}`,
         );
       }
+      voiceModeRef.current = null;
+      listeningRef.current = false;
       setListening(false);
-      recognitionRef.current = null;
     };
     rec.onend = () => {
-      setListening(false);
       recognitionRef.current = null;
+      if (voiceModeRef.current !== 'sr') return; // chunked recorder took over
+      if (listeningRef.current && !stopRequestedRef.current) {
+        startSpeechRecognition();
+        return;
+      }
+      voiceModeRef.current = null;
+      listeningRef.current = false;
+      setListening(false);
       setInput(baseTranscriptRef.current);
     };
     recognitionRef.current = rec;
+    stopRequestedRef.current = false;
+    voiceModeRef.current = 'sr';
+    listeningRef.current = true;
     setListening(true);
     try {
       rec.start();
     } catch {
       setVoiceError('Could not start voice input — it may already be running. Tap the mic again.');
+      listeningRef.current = false;
       setListening(false);
       recognitionRef.current = null;
     }
+  };
+
+  const stopVoiceCapture = () => {
+    stopRequestedRef.current = true;
+    listeningRef.current = false;
+    if (segmentTimerRef.current) { window.clearTimeout(segmentTimerRef.current); segmentTimerRef.current = null; }
+    try {
+      if (mediaRecorderRef.current?.state === 'recording') mediaRecorderRef.current.stop();
+      else recognitionRef.current?.stop();
+    } catch { /* onstop/onend resets state */ }
+    if (!mediaRecorderRef.current) setListening(false);
+  };
+
+  const toggleVoiceInput = async () => {
+    if (transcribing && !listening) return;
+    if (listening) { stopVoiceCapture(); return; }
+    setVoiceError(null);
+    baseTranscriptRef.current = input.trim();
+    // Primary: live SpeechRecognition word-by-word interim captions.
+    const SR = (window as unknown as { SpeechRecognition?: any; webkitSpeechRecognition?: any }).SpeechRecognition
+      || (window as unknown as { webkitSpeechRecognition?: any }).webkitSpeechRecognition;
+    if (SR) {
+      startSpeechRecognition();
+      return;
+    }
+    // Fallback where SpeechRecognition is unavailable: live chunked
+    // MediaRecorder transcription (2s segments appended as they complete).
+    const mediaDevices = (navigator as any).mediaDevices;
+    if (mediaDevices?.getUserMedia && Boolean((window as any).MediaRecorder)) {
+      try {
+        await startRecording();
+      } catch (e: any) {
+        const name = e?.name as string | undefined;
+        setVoiceError(
+          name === 'NotAllowedError' || name === 'SecurityError'
+            ? 'Microphone permission denied — allow microphone access for this site in your browser settings, then try again.'
+            : name === 'NotFoundError' || name === 'OverconstrainedError'
+              ? 'No microphone found — connect a mic and try again.'
+              : 'Could not start the microphone — please try again.',
+        );
+        voiceModeRef.current = null;
+        listeningRef.current = false;
+        setListening(false);
+      }
+      return;
+    }
+    setVoiceError('Voice input is not supported in this browser. Try Chrome or Edge.');
   };
 
   const sendMessage = async (textOverride?: string) => {
@@ -336,14 +498,14 @@ export function ChatPanel({ onCartUpdate, onPreview, onOrderPlaced }: Props) {
         </div>
       )}
 
-      {(listening || voiceError) && (
+      {(listening || transcribing || voiceError) && (
         <div className={voiceError ? 'voice-error' : 'voice-status'} role="status">
-          {voiceError || 'Listening… speak now in English or Hinglish, then tap the mic to stop.'}
+          {voiceError || (transcribing && !listening ? 'Transcribing your voice…' : 'Listening… speak now in English or Hinglish, then tap the mic to stop.')}
         </div>
       )}
 
       <div className="chat-input-bar">
-        <button className={`btn-ghost${listening ? ' mic-active' : ''}`} title={listening ? 'Stop listening' : 'Voice input'} aria-pressed={listening} onClick={toggleVoiceInput}>
+        <button className={`btn-ghost${listening ? ' mic-active' : ''}`} title={listening ? 'Stop listening' : 'Voice input'} aria-pressed={listening} disabled={transcribing && !listening} onClick={toggleVoiceInput}>
           {listening ? <MicOff size={16} color="#ef4444" /> : <Mic size={16} />}
         </button>
         <button className="btn-ghost" title="Speak replies" onClick={() => setSpeakReplies((v) => !v)}>

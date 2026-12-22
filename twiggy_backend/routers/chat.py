@@ -3,11 +3,12 @@ from __future__ import annotations
 import json
 from typing import Any, Iterator
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from twiggy_backend.agent.genie import clear_chat_history, load_chat_history, run_genie_turn
+from twiggy_backend.config import get_settings
 from twiggy_backend.services.auth_service import get_current_user
 
 router = APIRouter(prefix="/api/chat", tags=["chat"])
@@ -34,6 +35,50 @@ def reset_history(
 ) -> dict[str, str]:
     clear_chat_history(user["id"], session_id=session_id)
     return {"status": "cleared"}
+
+
+@router.post("/transcribe")
+async def transcribe_audio(
+    file: UploadFile = File(...),
+    user: dict[str, Any] = Depends(get_current_user),
+) -> dict[str, str]:
+    """Transcribe a short voice recording with Gemini audio input.
+
+    Used by the web mic when the browser's built-in SpeechRecognition
+    service is unavailable (e.g. Chrome 'network' errors in Brave/Edge
+    or blocked Google speech endpoints). Auth required; max ~4 MB.
+    """
+    settings = get_settings()
+    if not settings.google_api_key:
+        raise HTTPException(status_code=503, detail="Speech transcription is not configured on the server.")
+
+    data = await file.read()
+    if not data:
+        raise HTTPException(status_code=422, detail="Empty audio recording — tap the mic and try again.")
+    if len(data) > 4_000_000:
+        raise HTTPException(status_code=413, detail="Recording is too long — please keep it under about 30 seconds.")
+
+    mime_type = (file.content_type or "audio/webm").split(";")[0].strip()
+    try:
+        from google import genai
+        from google.genai import types
+
+        client = genai.Client(api_key=settings.google_api_key)
+        resp = client.models.generate_content(
+            model=settings.gemini_model,
+            contents=[
+                types.Part.from_bytes(data=data, mime_type=mime_type),
+                "Transcribe this audio exactly as spoken in English or Hinglish. "
+                "Return only the transcription text with no extra commentary.",
+            ],
+            config=types.GenerateContentConfig(temperature=0.0),
+        )
+    except Exception as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Transcription failed ({type(exc).__name__}). Please try again or type your order.",
+        ) from exc
+    return {"text": (resp.text or "").strip()}
 
 
 @router.post("")
