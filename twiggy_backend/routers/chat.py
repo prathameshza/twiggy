@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import time
 from typing import Any, Iterator
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
@@ -60,29 +61,53 @@ async def transcribe_audio(
         raise HTTPException(status_code=413, detail="Recording is too long — please keep it under about 30 seconds.")
 
     mime_type = (file.content_type or "audio/webm").split(";")[0].strip()
-    try:
-        from google import genai
-        from google.genai import types
+    from google import genai
+    from google.genai import types
 
-        client = genai.Client(api_key=settings.google_api_key)
-        resp = client.models.generate_content(
-            model=settings.gemini_model,
-            contents=[
-                types.Part.from_bytes(data=data, mime_type=mime_type),
-                (
-                    "Transcribe only this audio fragment exactly as spoken in English or Hinglish. "
-                    "Return only the transcription text with no extra commentary, and an empty string if there is no speech. "
-                    + (f"Previous transcript context for continuity (do not repeat it): {context[-300:]}" if context.strip() else "")
+    client = genai.Client(api_key=settings.google_api_key)
+    prompt = (
+        "Transcribe only this audio fragment exactly as spoken in English or Hinglish. "
+        "Return only the transcription text with no extra commentary, and an empty string if there is no speech. "
+        "Never repeat words from the previous transcript context. "
+        + (f"Previous transcript context for continuity only: {context[-300:]}" if context.strip() else "")
+    )
+    resp = None
+    last_exc: Exception | None = None
+    for attempt in range(3):
+        try:
+            resp = client.models.generate_content(
+                model=settings.gemini_model,
+                contents=[
+                    types.Part.from_bytes(data=data, mime_type=mime_type),
+                    prompt,
+                ],
+                config=types.GenerateContentConfig(temperature=0.0),
+            )
+            break
+        except Exception as exc:
+            last_exc = exc
+            msg = str(exc).lower()
+            if attempt < 2 and any(code in msg for code in ("429", "503", "500", "resource_exhausted", "service unavailable")):
+                time.sleep(1.5 * (2**attempt))
+                continue
+            raise HTTPException(
+                status_code=502,
+                detail=(
+                    "Voice transcription quota limit reached (Gemini free tier) — please type your order, or try again later."
+                    if ("429" in msg or "resource_exhausted" in msg)
+                    else f"Transcription failed ({type(exc).__name__}). Please try again or type your order."
                 ),
-            ],
-            config=types.GenerateContentConfig(temperature=0.0),
-        )
-    except Exception as exc:
+            ) from exc
+    if resp is None:
         raise HTTPException(
             status_code=502,
-            detail=f"Transcription failed ({type(exc).__name__}). Please try again or type your order.",
-        ) from exc
-    return {"text": (resp.text or "").strip()}
+            detail=f"Transcription failed ({type(last_exc).__name__ if last_exc else 'UnknownError'}). Please try again or type your order.",
+        )
+    text = (resp.text or "").strip()
+    # Gemini sometimes answers tone/silence with a bare timestamp like "00:00".
+    if text and all(ch.isdigit() or ch in ":.- " for ch in text):
+        text = ""
+    return {"text": text}
 
 
 @router.post("")

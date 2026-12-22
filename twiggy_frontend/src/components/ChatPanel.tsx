@@ -187,8 +187,23 @@ export function ChatPanel({ onCartUpdate, onPreview, onOrderPlaced }: Props) {
   const appendTranscript = (text: string) => {
     const clean = text.trim();
     if (!clean || /^\d{1,2}:\d{2}(:\d{2})?$/.test(clean)) return;
-    baseTranscriptRef.current = baseTranscriptRef.current ? `${baseTranscriptRef.current} ${clean}` : clean;
+    // Drop words that repeat the tail of what's already committed. This stops
+    // duplication when a segment (or an SR->fallback handover) re-transcribes
+    // words that are already in the transcript, e.g. seg2 returning
+    // "suggest me khanda poha" when "suggest me khanda" is already there.
+    const wordsOf = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}\s']/gu, '').split(/\s+/).filter(Boolean);
+    const baseWords = wordsOf(baseTranscriptRef.current);
+    const newWords = wordsOf(clean);
+    let overlap = 0;
+    const maxOverlap = Math.min(baseWords.length, newWords.length);
+    for (let k = maxOverlap; k > 0; k--) {
+      if (baseWords.slice(-k).join(' ') === newWords.slice(0, k).join(' ')) { overlap = k; break; }
+    }
+    const remaining = overlap ? clean.split(/\s+/).slice(overlap).join(' ') : clean;
+    if (!remaining.trim()) return;
+    baseTranscriptRef.current = baseTranscriptRef.current ? `${baseTranscriptRef.current} ${remaining}` : remaining;
     setInput(baseTranscriptRef.current);
+    setVoiceError(null);
   };
 
   const drainSegments = () => {
@@ -205,16 +220,23 @@ export function ChatPanel({ onCartUpdate, onPreview, onOrderPlaced }: Props) {
     setTranscribing(true);
     let text = '';
     try {
-      const form = new FormData();
-      const ext = blob.type.includes('mp4') ? 'm4a' : blob.type.includes('ogg') ? 'ogg' : 'webm';
-      form.append('file', blob, `voice.${ext}`);
-      form.append('context', baseTranscriptRef.current.slice(-300));
-      const token = getToken();
-      const res = await fetch('/api/chat/transcribe', {
-        method: 'POST',
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
-        body: form,
-      });
+      const doFetch = () => {
+        const form = new FormData();
+        const ext = blob.type.includes('mp4') ? 'm4a' : blob.type.includes('ogg') ? 'ogg' : 'webm';
+        form.append('file', blob, `voice.${ext}`);
+        form.append('context', baseTranscriptRef.current.slice(-300));
+        const token = getToken();
+        return fetch('/api/chat/transcribe', {
+          method: 'POST',
+          headers: token ? { Authorization: `Bearer ${token}` } : {},
+          body: form,
+        });
+      };
+      let res = await doFetch();
+      if (res.status === 429 || res.status === 502 || res.status === 503) {
+        await new Promise((r) => setTimeout(r, 900));
+        res = await doFetch();
+      }
       if (!res.ok) {
         let msg = `Transcription failed (${res.status})`;
         try {
@@ -225,6 +247,7 @@ export function ChatPanel({ onCartUpdate, onPreview, onOrderPlaced }: Props) {
       } else {
         const data = await res.json();
         text = data.text || '';
+        setVoiceError(null);
       }
     } catch {
       setVoiceError('Transcription network error — check your connection and try again.');
