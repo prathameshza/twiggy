@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Flame } from 'lucide-react';
 import { api } from '../api/client';
 import type { CartState, Order, OrderPreview } from '../types';
 
@@ -79,8 +80,18 @@ export function CartPanel({ cart, preview, onCartChange, onPreviewChange, onOrde
           {cart.items.map((item) => (
             <div key={item.dish_id} className="cart-item">
               <div style={{ minWidth: 0 }}>
-                <div style={{ fontSize: 13, fontWeight: 600 }}>{item.name}</div>
-                <div style={{ fontSize: 12, color: 'var(--muted)' }}>₹{item.unit_price} · Spice {item.spice_level}/5</div>
+                <div style={{ fontSize: 13, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 7 }}>
+                  <span className={`veg-mark ${item.veg_type === 'veg' ? 'veg-mark-veg' : 'veg-mark-nonveg'}`} title={item.veg_type === 'veg' ? 'Vegetarian' : item.veg_type} aria-label={item.veg_type}><span /></span>
+                  {item.name}
+                </div>
+                <div style={{ fontSize: 12, color: 'var(--muted)', display: 'flex', alignItems: 'center', gap: 6, marginTop: 2 }}>
+                  ₹{item.unit_price}
+                  <span className="spice-flames" aria-label={`Spice ${item.spice_level} of 5`}>
+                    {[0, 1, 2, 3, 4].map((i) => (
+                      <Flame key={i} size={11} className={i < item.spice_level ? 'flame-on' : 'flame-off'} fill={i < item.spice_level ? 'currentColor' : 'none'} />
+                    ))}
+                  </span>
+                </div>
               </div>
               <div className="qty-controls">
                 <button onClick={() => handleQty(item.dish_id, item.quantity - 1)}>-</button>

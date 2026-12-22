@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Check } from 'lucide-react';
 import { api, getToken } from '../api/client';
 import type { Order } from '../types';
 
@@ -69,7 +70,7 @@ export function OrderTracker({ order, onUpdated }: Props) {
             const cls = idx < currentIdx ? 'step done' : idx === currentIdx ? 'step active' : 'step';
             return (
               <div key={st} className={cls}>
-                <span className="step-dot" />
+                <span className="step-dot">{idx < currentIdx ? <Check size={9} strokeWidth={3.5} /> : null}</span>
                 <span>{st.replaceAll('_', ' ')}</span>
               </div>
             );

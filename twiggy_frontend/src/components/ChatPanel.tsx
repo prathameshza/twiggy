@@ -1,5 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
-import { Mic, MicOff, Send, Trash2, Volume2, VolumeX } from 'lucide-react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import {
+  AlertTriangle, BookOpen, Bot, ClipboardCheck, Eye, Mic, MicOff, PackageCheck,
+  Search, Send, ShoppingCart, Trash2, Truck, UtensilsCrossed, Volume2, VolumeX, Wrench, XCircle,
+} from 'lucide-react';
 import { api, streamChat } from '../api/client';
 import type { CartState, ChatMessage, Order, OrderPreview, ToolTraceEntry } from '../types';
 
@@ -14,6 +17,89 @@ const SUGGESTIONS = [
   'Kuch light Jain lunch suggest karo',
   'Show top-rated South Indian restaurants',
 ];
+
+const TOOL_META: Record<string, { label: string; Icon: any }> = {
+  search_restaurants: { label: 'Searched restaurants', Icon: Search },
+  get_menu: { label: 'Viewed menu', Icon: BookOpen },
+  add_to_cart: { label: 'Added to cart', Icon: ShoppingCart },
+  update_cart_item: { label: 'Updated cart', Icon: ShoppingCart },
+  view_cart: { label: 'Viewed cart', Icon: Eye },
+  preview_order: { label: 'Order preview', Icon: ClipboardCheck },
+  place_order: { label: 'Placed order', Icon: PackageCheck },
+  track_order: { label: 'Tracked order', Icon: Truck },
+  cancel_order: { label: 'Cancelled order', Icon: XCircle },
+};
+
+function formatArgs(args: Record<string, unknown>): string {
+  return Object.entries(args || {})
+    .filter(([, v]) => v !== undefined && v !== null && v !== '')
+    .map(([k, v]) => `${k}=${typeof v === 'object' ? JSON.stringify(v) : String(v)}`)
+    .join(' · ');
+}
+
+function summarizeResult(entry: ToolTraceEntry): string {
+  const r = (entry.result || {}) as Record<string, any>;
+  if (r.ok === false || r.error) return String(r.message || r.error || 'Tool failed');
+  switch (entry.name) {
+    case 'search_restaurants': {
+      const names = (r.restaurants || []).slice(0, 3).map((x: any) => x.name).filter(Boolean);
+      return `Found ${r.count ?? (r.restaurants || []).length} in ${r.city || ''}${names.length ? ` — ${names.join(', ')}` : ''}`;
+    }
+    case 'get_menu': {
+      const rest = r.restaurant?.name || entry.args.restaurant_id || 'Menu';
+      return `${rest} · ${r.count ?? 0} matching dish${r.count === 1 ? '' : 'es'}`;
+    }
+    case 'add_to_cart':
+    case 'update_cart_item': {
+      const items = (r.items || []).map((i: any) => `${i.quantity}x ${i.name}`).join(', ');
+      return `${items || 'Cart updated'}${r.total ? ` · ₹${r.total}` : ''}`;
+    }
+    case 'view_cart':
+      return r.empty ? 'Cart is empty' : `${(r.items || []).length} item(s) · ₹${r.total}`;
+    case 'preview_order':
+      return `₹${r.total} · ${(r.items || []).length} item(s) · ETA ${r.eta_minutes} min`;
+    case 'place_order':
+      return `${r.id || 'Order placed'} · ₹${r.total_amount} · ${r.status || ''}`;
+    case 'track_order':
+    case 'cancel_order':
+      return `${r.id || ''} · ${r.status || ''}`.trim();
+    default:
+      return r.message ? String(r.message) : JSON.stringify(r).slice(0, 160);
+  }
+}
+
+function renderInline(text: string): ReactNode {
+  const parts = text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g).filter(Boolean);
+  return parts.map((part, i) => {
+    if (part.startsWith('**')) return <strong key={i}>{part.slice(2, -2)}</strong>;
+    if (part.startsWith('`')) return <code key={i} className="rich-code">{part.slice(1, -1)}</code>;
+    return <span key={i}>{part}</span>;
+  });
+}
+
+function renderRichText(text: string): ReactNode {
+  const lines = text.split('\n');
+  const blocks: ReactNode[] = [];
+  let list: string[] = [];
+  const flush = () => {
+    if (list.length) {
+      blocks.push(<ul key={`ul-${blocks.length}`} className="rich-list">{list.map((li, i) => <li key={i}>{renderInline(li)}</li>)}</ul>);
+      list = [];
+    }
+  };
+  lines.forEach((line, idx) => {
+    const bullet = line.match(/^\s*[-•]\s+(.*)$/);
+    if (bullet) {
+      list.push(bullet[1]);
+      if (idx === lines.length - 1) flush();
+      return;
+    }
+    flush();
+    if (line.trim()) blocks.push(<p key={idx} className="rich-p">{renderInline(line)}</p>);
+  });
+  flush();
+  return blocks;
+}
 
 export function ChatPanel({ onCartUpdate, onPreview, onOrderPlaced }: Props) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -141,6 +227,7 @@ export function ChatPanel({ onCartUpdate, onPreview, onOrderPlaced }: Props) {
       <div className="chat-messages">
         {messages.length === 0 && (
           <div style={{ color: 'var(--muted)', fontSize: 14, margin: 'auto', textAlign: 'center', maxWidth: 420 }}>
+            <div className="empty-icon"><UtensilsCrossed size={24} /></div>
             <div style={{ fontSize: 22, fontWeight: 700, color: 'var(--text)', marginBottom: 6 }}>
               What are you craving today?
             </div>
@@ -150,19 +237,36 @@ export function ChatPanel({ onCartUpdate, onPreview, onOrderPlaced }: Props) {
 
         {messages.map((m) => (
           <div key={m.id} className={`msg ${m.role === 'user' ? 'msg-user' : 'msg-assistant'}`}>
-            <div>{m.content || (m.streaming ? 'Thinking...' : '')}</div>
+            {m.role === 'assistant' && (
+              <div className="msg-head"><Bot size={13} /> Genie</div>
+            )}
+            <div>{m.role === 'assistant' ? renderRichText(m.content || (m.streaming ? 'Thinking…' : '')) : (m.content || '')}</div>
             {m.role === 'assistant' && m.tool_trace && m.tool_trace.length > 0 && (
-              <details className="trace-box">
-                <summary className="trace-summary">
-                  Tool trace ({m.tool_trace.length} call{m.tool_trace.length === 1 ? '' : 's'})
-                </summary>
-                {m.tool_trace.map((tr, i) => (
-                  <div key={i} className="trace-item">
-                    <strong>{tr.name}</strong>({JSON.stringify(tr.args)})
-                    <div>→ {JSON.stringify(tr.result).slice(0, 240)}</div>
-                  </div>
-                ))}
-              </details>
+              <div className="trace-box">
+                <div className="trace-head"><Wrench size={12} /> Tool trace · {m.tool_trace.length} call{m.tool_trace.length === 1 ? '' : 's'}</div>
+                {m.tool_trace.map((tr, i) => {
+                  const meta = TOOL_META[tr.name] || { label: tr.name, Icon: Wrench };
+                  const Icon = meta.Icon;
+                  const isErr = (tr.result as any)?.ok === false || !!(tr.result as any)?.error;
+                  const argsText = formatArgs(tr.args as Record<string, unknown>);
+                  return (
+                    <div key={i} className={`trace-entry${isErr ? ' trace-error' : ''}`}>
+                      <div className="trace-entry-main">
+                        <span className="trace-icon">{isErr ? <AlertTriangle size={13} /> : <Icon size={13} />}</span>
+                        <span className="trace-text">
+                          <strong>{meta.label}</strong>
+                          <span className="trace-summary">{summarizeResult(tr)}</span>
+                        </span>
+                      </div>
+                      {argsText && <div className="trace-args">{argsText}</div>}
+                      <details className="trace-raw">
+                        <summary>Raw JSON</summary>
+                        <pre>{JSON.stringify(tr.result, null, 2)}</pre>
+                      </details>
+                    </div>
+                  );
+                })}
+              </div>
             )}
           </div>
         ))}
