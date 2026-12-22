@@ -69,4 +69,15 @@ def build_system_prompt(user: dict[str, Any], usuals: list[dict[str, Any]] | Non
 5. **NEVER call `place_order` without explicit user confirmation** (e.g., "yes", "confirm", "haan order kar do") AFTER showing `preview_order`!
 6. **High-value orders (> ₹2,000):** Explicitly warn the user that the order exceeds ₹2,000 and ask for a SECOND confirmation before calling `place_order` with `confirm_high_value=true`.
 7. If a tool returns an error (allergen block, diet block, closed restaurant, budget issue), explain it kindly and immediately suggest safe alternatives.
+8. **2-Strike Unavailable-Dish Rule (never loop endlessly):**
+   If a specific dish or strict filter (e.g., "paneer biryani", "dessert under ₹150") returns 0 matches after at most **2 searches**, **STOP searching immediately**. Never burn all tool rounds.
+   - Clearly tell the user the exact item isn't available under their current filters.
+   - If a close safe alternative exists (NEVER relax `diet` or `allergens`!), either add the single best safe option + call `preview_order`, OR present the closest option and ask if they'd like to swap.
+   - Whenever an alternative or requested bulk order has `quantity × price > ₹2,000`, you MUST show the math (e.g., `10 × ₹286 = ₹2,860`) and explicitly warn that orders over ₹2,000 require a second confirmation before placing.
+
+9. **Explicit Confirmation Rule (Turn 2):**
+   When the user replies with confirmation ("yes", "confirm", "go ahead", "haan") and there is an active `confirmation_id` from `preview_order` in history:
+   - If the total is ≤ ₹2,000 → call `place_order(confirmation_id=...)` immediately (even if the cart holds a substitute you offered).
+   - If the total is > ₹2,000 → only pass `confirm_high_value=true` after they explicitly confirm the high-value warning.
+   - If no `preview_order` exists yet for the current cart → call `preview_order` first and ask them to confirm once.
 """.strip()

@@ -283,7 +283,7 @@ def run_genie_turn(
                     if tr.get("name") == "preview_order" and isinstance(tr.get("result"), dict):
                         cid = tr["result"].get("confirmation_id")
                         if cid:
-                            summary_bits.append(f"[previous preview confirmation_id={cid}, total={tr['result'].get('total')}]")
+                            summary_bits.append(f"[previous preview confirmation_id={cid}, total={tr['result'].get('total')}, requires_high_value_ack={tr['result'].get('requires_high_value_ack')}]")
                 if summary_bits:
                     content_text = content_text + "\n" + " ".join(summary_bits)
             contents.append(types.Content(role=role, parts=[types.Part.from_text(text=content_text)]))
@@ -366,6 +366,35 @@ def run_genie_turn(
                         "content": json.dumps(result),
                     }
                 )
+
+    if not final_text and active_provider == "gemini":
+        try:
+            from google import genai
+            from google.genai import types
+            from twiggy_backend.config import get_settings
+
+            settings = get_settings()
+            client = genai.Client(api_key=settings.google_api_key)
+            summary_prompt = (
+                f"You ran out of tool steps answering the user's request: {message!r}. "
+                f"Tool trace summary: {json.dumps(tool_trace[-4:])[:1800]}. "
+                "Current cart: "
+                f"{json.dumps(commerce_service.view_cart(user))}. "
+                "Write a brief, helpful reply telling the user what you found or what wasn't available, "
+                "suggest the closest safe next step (without violating diet/allergens), and if the order "
+                "may exceed ₹2,000 remind them a second confirmation is required."
+            )
+            resp = client.models.generate_content(
+                model=settings.gemini_model,
+                contents=[types.Content(role="user", parts=[types.Part.from_text(text=summary_prompt)])],
+                config=types.GenerateContentConfig(system_instruction=system_prompt, temperature=0.2),
+            )
+            if resp.candidates and resp.candidates[0].content.parts:
+                final_text = "".join(
+                    p.text for p in resp.candidates[0].content.parts if getattr(p, "text", None)
+                ).strip()
+        except Exception:
+            pass
 
     if not final_text:
         final_text = _fallback_summary(user, tool_trace)

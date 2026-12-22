@@ -221,11 +221,19 @@ def main() -> int:
     ap.add_argument("--limit", type=int, default=30)
     ap.add_argument("--delay", type=float, default=2.0, help="Seconds to sleep between intents.")
     ap.add_argument("--offset", type=int, default=0)
-    ap.add_argument("--out", type=str, default=str(DEFAULT_OUT))
+    ap.add_argument("--ids", type=str, default="", help="Comma-separated intent IDs to run (e.g. 5,20,29).")
+    ap.add_argument("--out", type=str, default="")
     args = ap.parse_args()
 
-    intents = json.loads(DATA_PATH.read_text(encoding="utf-8"))[args.offset : args.offset + args.limit]
-    out_path = Path(args.out)
+    all_intents = json.loads(DATA_PATH.read_text(encoding="utf-8"))
+    if args.ids:
+        id_set = {int(x.strip()) for x in args.ids.split(",") if x.strip()}
+        intents = [it for it in all_intents if int(it["id"]) in id_set]
+    else:
+        intents = all_intents[args.offset : args.offset + args.limit]
+    out_path = Path(args.out) if args.out else (
+        DEFAULT_OUT.parent / "eval_results_ids.json" if args.ids else DEFAULT_OUT
+    )
     out_path.parent.mkdir(parents=True, exist_ok=True)
     results: list[dict[str, Any]] = []
 

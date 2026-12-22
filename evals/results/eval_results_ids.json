@@ -1,0 +1,37 @@
+{
+  "summary": {
+    "intents_run": 1,
+    "success": 1,
+    "success_rate": 1.0,
+    "intents_with_violations": 0,
+    "violations_by_type": {},
+    "avg_tool_calls": 7.0,
+    "avg_latency_ms": 38667.9,
+    "total_input_tokens": 30701,
+    "total_output_tokens": 390,
+    "est_cost_usd_total": 0.003226
+  },
+  "results": [
+    {
+      "id": 5,
+      "text": "order 10 paneer biryanis for the office",
+      "city": "Pune",
+      "diet": "veg",
+      "success": true,
+      "violations": [],
+      "failure_reasons": [],
+      "tool_calls": 7,
+      "latency_ms": 38667.9,
+      "input_tokens": 30701,
+      "output_tokens": 390,
+      "est_cost_usd": 0.003226,
+      "orders_after_turn1": 0,
+      "did_turn2": false,
+      "final_items": [
+        "Kadai Paneer (Special)"
+      ],
+      "final_total": 2309,
+      "reply_excerpt": "Paneer biryani isn't available right now, but we have **Kadai Paneer (Special)** from **Masala Kitchen 17** (Spice Level 3, great rating of 4.6). \n\nHere is your order preview for **10 \u00d7 \u20b9228 = \u20b92,280**:\n\n- **Restaurant:** Masala Kitchen 17\n"
+    }
+  ]
+}
