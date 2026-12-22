@@ -119,9 +119,13 @@ export function ChatPanel({ onCartUpdate, onPreview, onOrderPlaced }: Props) {
   const listeningRef = useRef(false);
   const stopRequestedRef = useRef(false);
   const segmentTimerRef = useRef<number | null>(null);
-  const uploadQueueRef = useRef<Promise<void>>(Promise.resolve());
   const mediaMimeRef = useRef('');
   const voiceModeRef = useRef<'sr' | 'recorder' | null>(null);
+  const srUnavailableRef = useRef(false);
+  const segmentSeqRef = useRef(0);
+  const nextAppendSeqRef = useRef(0);
+  const segmentResultsRef = useRef(new Map<number, string>());
+  const pendingUploadsRef = useRef(0);
   const endRef = useRef<HTMLDivElement>(null);
   const messagesRef = useRef<HTMLDivElement>(null);
   const nearBottomRef = useRef(true);
@@ -187,12 +191,24 @@ export function ChatPanel({ onCartUpdate, onPreview, onOrderPlaced }: Props) {
     setInput(baseTranscriptRef.current);
   };
 
-  const transcribeSegment = async (blob: Blob) => {
+  const drainSegments = () => {
+    while (segmentResultsRef.current.has(nextAppendSeqRef.current)) {
+      const text = segmentResultsRef.current.get(nextAppendSeqRef.current) || '';
+      segmentResultsRef.current.delete(nextAppendSeqRef.current);
+      nextAppendSeqRef.current++;
+      appendTranscript(text);
+    }
+  };
+
+  const transcribeSegment = async (blob: Blob, seq: number) => {
+    pendingUploadsRef.current++;
     setTranscribing(true);
+    let text = '';
     try {
       const form = new FormData();
       const ext = blob.type.includes('mp4') ? 'm4a' : blob.type.includes('ogg') ? 'ogg' : 'webm';
       form.append('file', blob, `voice.${ext}`);
+      form.append('context', baseTranscriptRef.current.slice(-300));
       const token = getToken();
       const res = await fetch('/api/chat/transcribe', {
         method: 'POST',
@@ -206,14 +222,17 @@ export function ChatPanel({ onCartUpdate, onPreview, onOrderPlaced }: Props) {
           msg = data?.detail?.message || data?.detail || msg;
         } catch { /* keep default message */ }
         setVoiceError(typeof msg === 'string' ? msg : 'Transcription failed — please try again or type your order.');
-        return;
+      } else {
+        const data = await res.json();
+        text = data.text || '';
       }
-      const data = await res.json();
-      appendTranscript(data.text || '');
     } catch {
       setVoiceError('Transcription network error — check your connection and try again.');
     } finally {
-      setTranscribing(false);
+      pendingUploadsRef.current = Math.max(0, pendingUploadsRef.current - 1);
+      if (pendingUploadsRef.current === 0) setTranscribing(false);
+      segmentResultsRef.current.set(seq, text);
+      drainSegments();
     }
   };
 
@@ -230,7 +249,8 @@ export function ChatPanel({ onCartUpdate, onPreview, onOrderPlaced }: Props) {
       const blob = new Blob(mediaChunksRef.current, { type: mime || rec.mimeType || 'audio/webm' });
       mediaChunksRef.current = [];
       if (blob.size > 0) {
-        uploadQueueRef.current = uploadQueueRef.current.then(() => transcribeSegment(blob)).catch(() => {});
+        const seq = segmentSeqRef.current++;
+        void transcribeSegment(blob, seq);
       }
       if (listeningRef.current && !stopRequestedRef.current) {
         startSegment();
@@ -243,7 +263,7 @@ export function ChatPanel({ onCartUpdate, onPreview, onOrderPlaced }: Props) {
     rec.start();
     segmentTimerRef.current = window.setTimeout(() => {
       if (rec.state === 'recording') { try { rec.stop(); } catch { /* already stopped */ } }
-    }, 2000);
+    }, 3000);
   };
 
   const startRecording = async () => {
@@ -294,6 +314,8 @@ export function ChatPanel({ onCartUpdate, onPreview, onOrderPlaced }: Props) {
       // fall back to live chunked MediaRecorder transcription — still word-by-word
       // as each 2s segment completes, without the user tapping again.
       if ((code === 'network' || code === 'service-not-allowed') && !stopRequestedRef.current) {
+        srUnavailableRef.current = true;
+        voiceModeRef.current = 'recorder'; // set synchronously so SR onend (same tick) cannot restart SR
         void startRecording().catch((e: any) => {
           const name = e?.name as string | undefined;
           setVoiceError(
@@ -363,10 +385,16 @@ export function ChatPanel({ onCartUpdate, onPreview, onOrderPlaced }: Props) {
     if (listening) { stopVoiceCapture(); return; }
     setVoiceError(null);
     baseTranscriptRef.current = input.trim();
+    segmentSeqRef.current = 0;
+    nextAppendSeqRef.current = 0;
+    segmentResultsRef.current.clear();
+    pendingUploadsRef.current = 0;
     // Primary: live SpeechRecognition word-by-word interim captions.
+    // Once its service has failed with a network error this session, go
+    // straight to chunked recording instead of retrying it on every tap.
     const SR = (window as unknown as { SpeechRecognition?: any; webkitSpeechRecognition?: any }).SpeechRecognition
       || (window as unknown as { webkitSpeechRecognition?: any }).webkitSpeechRecognition;
-    if (SR) {
+    if (SR && !srUnavailableRef.current) {
       startSpeechRecognition();
       return;
     }

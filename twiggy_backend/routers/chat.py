@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from typing import Any, Iterator
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
@@ -40,6 +40,7 @@ def reset_history(
 @router.post("/transcribe")
 async def transcribe_audio(
     file: UploadFile = File(...),
+    context: str = Form(default=""),
     user: dict[str, Any] = Depends(get_current_user),
 ) -> dict[str, str]:
     """Transcribe a short voice recording with Gemini audio input.
@@ -68,8 +69,11 @@ async def transcribe_audio(
             model=settings.gemini_model,
             contents=[
                 types.Part.from_bytes(data=data, mime_type=mime_type),
-                "Transcribe this audio exactly as spoken in English or Hinglish. "
-                "Return only the transcription text with no extra commentary.",
+                (
+                    "Transcribe only this audio fragment exactly as spoken in English or Hinglish. "
+                    "Return only the transcription text with no extra commentary, and an empty string if there is no speech. "
+                    + (f"Previous transcript context for continuity (do not repeat it): {context[-300:]}" if context.strip() else "")
+                ),
             ],
             config=types.GenerateContentConfig(temperature=0.0),
         )
