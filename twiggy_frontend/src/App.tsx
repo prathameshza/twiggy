@@ -39,12 +39,16 @@ export function App() {
       setLoading(false);
       return;
     }
-    api.getProfile()
-      .then(async (res) => {
-        setUser(res.user);
-        await loadWorkspace();
+    Promise.allSettled([api.getProfile(), api.getCart(), api.listOrders()])
+      .then(([profile, cartRes, ordersRes]) => {
+        if (profile.status === 'rejected') {
+          setToken(null);
+          return;
+        }
+        setUser(profile.value.user);
+        if (cartRes.status === 'fulfilled') setCart(cartRes.value);
+        if (ordersRes.status === 'fulfilled') setOrders(ordersRes.value.orders);
       })
-      .catch(() => setToken(null))
       .finally(() => setLoading(false));
   }, []);
 

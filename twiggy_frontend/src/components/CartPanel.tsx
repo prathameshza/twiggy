@@ -11,20 +11,62 @@ interface Props {
   onOrderPlaced: (o: Order) => void;
 }
 
+function optimisticCart(cart: CartState, dishId: string, nextQtyRaw: number): CartState {
+  const nextQty = Math.max(0, Math.min(20, nextQtyRaw));
+  const groupsSource = cart.restaurants && cart.restaurants.length > 0
+    ? cart.restaurants
+    : [{ restaurant_id: cart.restaurant_id || '', restaurant_name: cart.restaurant_name || '', restaurant_is_open: cart.restaurant_is_open, items: cart.items, subtotal: cart.subtotal, delivery_fee: cart.delivery_fee, total: cart.total, distance_km: cart.distance_km, eta_minutes: cart.eta_minutes }];
+  const restaurants = groupsSource
+    .map((g) => {
+      const items = g.items
+        .map((i) => (i.dish_id === dishId ? { ...i, quantity: nextQty, line_total: i.unit_price * nextQty } : i))
+        .filter((i) => i.quantity > 0);
+      const subtotal = items.reduce((s, i) => s + i.line_total, 0);
+      return { ...g, items, subtotal, delivery_fee: items.length ? 29 : 0, total: items.length ? subtotal + 29 : 0 };
+    })
+    .filter((g) => g.items.length > 0);
+  const items = restaurants.flatMap((g) => g.items);
+  const subtotal = items.reduce((s, i) => s + i.line_total, 0);
+  const deliveryFee = restaurants.length * 29;
+  const total = subtotal + deliveryFee;
+  return {
+    ...cart,
+    empty: items.length === 0,
+    restaurant_id: restaurants[0]?.restaurant_id ?? null,
+    restaurant_name: restaurants[0]?.restaurant_name ?? null,
+    restaurant_is_open: restaurants[0]?.restaurant_is_open,
+    restaurants,
+    items,
+    subtotal,
+    delivery_fee: deliveryFee,
+    total,
+    eta_minutes: restaurants[0]?.eta_minutes ?? 0,
+    distance_km: restaurants[0]?.distance_km,
+    requires_high_value_ack: total > 2000,
+  };
+}
+
 export function CartPanel({ cart, preview, onCartChange, onPreviewChange, onOrderPlaced }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [highValAck, setHighValAck] = useState(false);
+  const [pendingDish, setPendingDish] = useState<string | null>(null);
 
   const handleQty = async (dishId: string, nextQty: number) => {
+    const prevCart = cart;
     setError(null);
     onPreviewChange(null);
     setHighValAck(false);
+    onCartChange(optimisticCart(cart, dishId, nextQty)); // instant UI, server reconciles below
+    setPendingDish(dishId);
     try {
       const updated = await api.updateCartItem(dishId, nextQty);
       onCartChange(updated);
     } catch (e) {
+      onCartChange(prevCart);
       setError(e instanceof Error ? e.message : 'Update failed');
+    } finally {
+      setPendingDish(null);
     }
   };
 
@@ -77,9 +119,9 @@ export function CartPanel({ cart, preview, onCartChange, onPreviewChange, onOrde
         </div>
       </div>
       <div className="qty-controls">
-        <button onClick={() => handleQty(item.dish_id, item.quantity - 1)}>-</button>
+        <button disabled={pendingDish === item.dish_id} onClick={() => handleQty(item.dish_id, item.quantity - 1)}>-</button>
         <span style={{ fontSize: 13, minWidth: 16, textAlign: 'center' }}>{item.quantity}</span>
-        <button onClick={() => handleQty(item.dish_id, item.quantity + 1)}>+</button>
+        <button disabled={pendingDish === item.dish_id} onClick={() => handleQty(item.dish_id, item.quantity + 1)}>+</button>
       </div>
     </div>
   );
@@ -92,7 +134,7 @@ export function CartPanel({ cart, preview, onCartChange, onPreviewChange, onOrde
     <div className="card">
       <h3>
         <span>Your Cart</span>
-        {!cart.empty && <span className="badge badge-accent">{cart.eta_minutes} min</span>}
+        {!cart.empty && <span className="badge badge-accent">{cart.items.length} item{cart.items.length === 1 ? '' : 's'}</span>}
       </h3>
 
       {error && <div className="error-banner" style={{ marginBottom: 8 }}>{error}</div>}

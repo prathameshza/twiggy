@@ -347,8 +347,10 @@ def add_to_cart(
                 """,
                 (user["id"], dish["restaurant_id"], dish["id"], qty, int(dish["price"]), notes.strip()),
             )
+            cur.execute(_CART_SELECT_SQL, (user["id"],))
+            cart_rows = cur.fetchall()
 
-    return view_cart(user)
+    return _build_cart_response(user, cart_rows)
 
 
 def update_cart_item(user: dict[str, Any], dish_id: str, quantity: int) -> dict[str, Any]:
@@ -368,23 +370,19 @@ def update_cart_item(user: dict[str, Any], dish_id: str, quantity: int) -> dict[
                     """,
                     (int(quantity), user["id"], dish_id.strip()),
                 )
-    return view_cart(user)
+            cur.execute(_CART_SELECT_SQL, (user["id"],))
+            rows = cur.fetchall()
+    return _build_cart_response(user, rows)
 
 
 def clear_cart(user: dict[str, Any]) -> dict[str, Any]:
     with get_conn() as conn:
         with conn.cursor() as cur:
             cur.execute("DELETE FROM cart_items WHERE user_id = %s", (user["id"],))
-    return view_cart(user)
+    return _build_cart_response(user, [])
 
 
-def view_cart(user: dict[str, Any]) -> dict[str, Any]:
-    user_lat, user_lng = _user_coords(user)
-
-    with get_conn() as conn:
-        with conn.cursor() as cur:
-            cur.execute(
-                """
+_CART_SELECT_SQL = """
                 SELECT
                     c.dish_id, c.restaurant_id, c.quantity, c.unit_price, c.notes,
                     d.name AS dish_name, d.veg_type, d.jain_friendly,
@@ -395,10 +393,11 @@ def view_cart(user: dict[str, Any]) -> dict[str, Any]:
                 JOIN restaurants r ON r.id = c.restaurant_id
                 WHERE c.user_id = %s
                 ORDER BY c.created_at ASC
-                """,
-                (user["id"],),
-            )
-            rows = cur.fetchall()
+                """
+
+
+def _build_cart_response(user: dict[str, Any], rows: list[dict[str, Any]]) -> dict[str, Any]:
+    user_lat, user_lng = _user_coords(user)
 
     if not rows:
         return {
@@ -486,6 +485,14 @@ def view_cart(user: dict[str, Any]) -> dict[str, Any]:
         "requires_high_value_ack": is_high_value_order(total),
         "delivery_address": user["address"],
     }
+
+
+def view_cart(user: dict[str, Any]) -> dict[str, Any]:
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            cur.execute(_CART_SELECT_SQL, (user["id"],))
+            rows = cur.fetchall()
+    return _build_cart_response(user, rows)
 
 
 def preview_order(user: dict[str, Any]) -> dict[str, Any]:
