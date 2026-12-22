@@ -108,6 +108,9 @@ export function ChatPanel({ onCartUpdate, onPreview, onOrderPlaced }: Props) {
   const [activeTool, setActiveTool] = useState<string | null>(null);
   const [listening, setListening] = useState(false);
   const [speakReplies, setSpeakReplies] = useState(false);
+  const [voiceError, setVoiceError] = useState<string | null>(null);
+  const recognitionRef = useRef<any>(null);
+  const baseTranscriptRef = useRef('');
   const endRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -137,28 +140,74 @@ export function ChatPanel({ onCartUpdate, onPreview, onOrderPlaced }: Props) {
     window.speechSynthesis.speak(utter);
   };
 
+  useEffect(() => () => {
+    try { recognitionRef.current?.stop(); } catch { /* already stopped */ }
+  }, []);
+
   const toggleVoiceInput = () => {
     const SR = (window as unknown as { SpeechRecognition?: any; webkitSpeechRecognition?: any }).SpeechRecognition
       || (window as unknown as { webkitSpeechRecognition?: any }).webkitSpeechRecognition;
     if (!SR) {
-      alert('Voice input is not supported in this browser. Try Chrome or Edge.');
+      setVoiceError('Voice input is not supported in this browser. Try Chrome or Edge.');
       return;
     }
     if (listening) {
-      setListening(false);
+      try { recognitionRef.current?.stop(); } catch { /* onend resets state */ }
       return;
     }
+    setVoiceError(null);
+    baseTranscriptRef.current = input.trim();
     const rec = new SR();
     rec.lang = 'en-IN';
-    rec.interimResults = false;
-    setListening(true);
+    rec.continuous = true;
+    rec.interimResults = true;
+    rec.maxAlternatives = 1;
     rec.onresult = (event: any) => {
-      const transcript = event.results?.[0]?.[0]?.transcript || '';
-      if (transcript) setInput((prev) => (prev ? `${prev} ${transcript}` : transcript));
+      let interim = '';
+      for (let i = event.resultIndex; i < event.results.length; i++) {
+        const res = event.results[i];
+        const txt = res?.[0]?.transcript || '';
+        if (res?.isFinal) {
+          const clean = txt.trim();
+          if (clean) baseTranscriptRef.current = baseTranscriptRef.current ? `${baseTranscriptRef.current} ${clean}` : clean;
+        } else {
+          interim += txt;
+        }
+      }
+      const base = baseTranscriptRef.current;
+      const interimClean = interim.trim();
+      setInput(interimClean ? (base ? `${base} ${interimClean}` : interimClean) : base);
     };
-    rec.onerror = () => setListening(false);
-    rec.onend = () => setListening(false);
-    rec.start();
+    rec.onerror = (event: any) => {
+      const code = event?.error as string | undefined;
+      if (code && code !== 'aborted') {
+        setVoiceError(
+          code === 'not-allowed' || code === 'service-not-allowed'
+            ? 'Microphone permission denied — allow microphone access for this site in your browser settings, then try again.'
+            : code === 'no-speech'
+              ? "Didn't catch that — tap the mic and try again."
+              : code === 'network'
+                ? 'Speech service network error — check your connection and try again.'
+                : `Voice input error: ${code}`,
+        );
+      }
+      setListening(false);
+      recognitionRef.current = null;
+    };
+    rec.onend = () => {
+      setListening(false);
+      recognitionRef.current = null;
+      setInput(baseTranscriptRef.current);
+    };
+    recognitionRef.current = rec;
+    setListening(true);
+    try {
+      rec.start();
+    } catch {
+      setVoiceError('Could not start voice input — it may already be running. Tap the mic again.');
+      setListening(false);
+      recognitionRef.current = null;
+    }
   };
 
   const sendMessage = async (textOverride?: string) => {
@@ -287,8 +336,14 @@ export function ChatPanel({ onCartUpdate, onPreview, onOrderPlaced }: Props) {
         </div>
       )}
 
+      {(listening || voiceError) && (
+        <div className={voiceError ? 'voice-error' : 'voice-status'} role="status">
+          {voiceError || 'Listening… speak now in English or Hinglish, then tap the mic to stop.'}
+        </div>
+      )}
+
       <div className="chat-input-bar">
-        <button className="btn-ghost" title="Voice input" onClick={toggleVoiceInput}>
+        <button className={`btn-ghost${listening ? ' mic-active' : ''}`} title={listening ? 'Stop listening' : 'Voice input'} aria-pressed={listening} onClick={toggleVoiceInput}>
           {listening ? <MicOff size={16} color="#ef4444" /> : <Mic size={16} />}
         </button>
         <button className="btn-ghost" title="Speak replies" onClick={() => setSpeakReplies((v) => !v)}>
