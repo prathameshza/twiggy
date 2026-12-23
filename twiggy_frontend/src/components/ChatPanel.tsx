@@ -238,6 +238,7 @@ export function ChatPanel({ user, orders, onCartUpdate, onPreview, onOrderPlaced
   const [speakReplies, setSpeakReplies] = useState(false);
   const [voiceError, setVoiceError] = useState<string | null>(null);
   const [voiceStatus, setVoiceStatus] = useState<string | null>(null);
+  const CONNECTING_STATUS = 'Connecting to Gemini Live transcription…';
   const [waveLevels, setWaveLevels] = useState<number[]>(() => Array(28).fill(0.05));
   const [liveInterim, setLiveInterim] = useState('');
   const waveLevelRef = useRef(0);
@@ -419,6 +420,7 @@ export function ChatPanel({ user, orders, onCartUpdate, onPreview, onOrderPlaced
     waveLevelRef.current = 0;
     setWaveLevels(Array(28).fill(0.05));
     setLiveInterim('');
+    liveStoppingRef.current = false;
   };
 
   const liveSendChunk = (b64: string) => {
@@ -502,7 +504,7 @@ export function ChatPanel({ user, orders, onCartUpdate, onPreview, onOrderPlaced
     if (!AC) return false;
     // Optimistic UI: listening state (wave row + mic highlight) shows instantly
     // while token mint, mic open and WS setup run in parallel in the background.
-    setVoiceStatus('Connecting to Gemini Live transcription…');
+    setVoiceStatus(CONNECTING_STATUS);
     listeningRef.current = true;
     setListening(true);
     const tokenPromise = getLiveToken();
@@ -652,6 +654,13 @@ export function ChatPanel({ user, orders, onCartUpdate, onPreview, onOrderPlaced
 
   const stopLiveTranscription = async () => {
     liveStoppingRef.current = true;
+    // Instant UI feedback: mic/wave/captions reset on tap; the finalized
+    // transcript is still collected in the background below.
+    listeningRef.current = false;
+    setListening(false);
+    setLiveInterim('');
+    waveLevelRef.current = 0;
+    setWaveLevels(Array(28).fill(0.05));
     const ws = liveWsRef.current;
     const wasSetup = liveSetupDoneRef.current;
     try {
@@ -684,7 +693,7 @@ export function ChatPanel({ user, orders, onCartUpdate, onPreview, onOrderPlaced
 
   const toggleVoiceInput = async () => {
     if (listening) { stopVoiceCapture(); return; }
-    if (voiceStartingRef.current) return;
+    if (voiceStartingRef.current || liveStoppingRef.current) return;
     voiceStartingRef.current = true;
     stopRequestedRef.current = false;
     setVoiceError(null);
@@ -874,7 +883,9 @@ export function ChatPanel({ user, orders, onCartUpdate, onPreview, onOrderPlaced
 
       {(listening || voiceError || voiceStatus) && (
         <div className={voiceError ? 'voice-error' : 'voice-status'} role="status">
-          {voiceError || voiceStatus || (
+          {voiceError || (voiceStatus === CONNECTING_STATUS ? (
+            <span className="voice-spinner" aria-label="Connecting to live transcription"><LoaderCircle size={16} className="spin" /></span>
+          ) : voiceStatus || (
             <>
               <span className="voice-wave" aria-hidden="true">
                 {waveLevels.map((lvl, i) => {
@@ -893,7 +904,7 @@ export function ChatPanel({ user, orders, onCartUpdate, onPreview, onOrderPlaced
                 )}
               </span>
             </>
-          )}
+          ))}
         </div>
       )}
 

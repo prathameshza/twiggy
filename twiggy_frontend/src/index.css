@@ -339,6 +339,8 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); box-sha
 @media (prefers-reduced-motion: reduce) {
   .voice-wave span { height: 10px !important; }
 }
+.voice-spinner { display: inline-flex; color: var(--accent); }
+.voice-status:has(.voice-spinner)::before { display: none; }
 .voice-error { padding: 8px 20px 0; font-size: 12px; color: #b42318; }
 .mic-active {
   color: #b42318;
