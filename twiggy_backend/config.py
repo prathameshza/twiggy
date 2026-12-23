@@ -30,7 +30,7 @@ class Settings:
         self.gemini_model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip()
         self.nvidia_api_key = os.getenv("NVIDIA_API_KEY", "").strip()
         self.nvidia_base_url = os.getenv("NVIDIA_BASE_URL", "https://integrate.api.nvidia.com/v1").strip()
-        self.nvidia_model = os.getenv("NVIDIA_MODEL", "meta/llama-3.1-8b-instruct").strip()
+        self.nvidia_model = os.getenv("NVIDIA_MODEL", "nvidia/nemotron-3.5-super-vl-120b-a12b").strip()
         raw_origins = os.getenv("ALLOWED_ORIGINS", "http://localhost:5173")
         self.allowed_origins = [o.strip() for o in raw_origins.split(",") if o.strip()]
         self.env = os.getenv("ENV", "development").strip()
