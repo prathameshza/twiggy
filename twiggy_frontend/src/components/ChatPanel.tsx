@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
-  AlertTriangle, BookOpen, Bot, ChevronDown, ClipboardCheck, Eye, LoaderCircle, Mic, MicOff, PackageCheck,
+  AlertTriangle, BookOpen, Bot, Check, ChevronDown, ClipboardCheck, Eye, LoaderCircle, Mic, MicOff, PackageCheck,
   RefreshCw, Search, Send, ShoppingCart, Trash2, Truck, UtensilsCrossed, Volume2, VolumeX, Wrench, XCircle,
 } from 'lucide-react';
 import { api, getToken, streamChat } from '../api/client';
 import type { CartState, ChatMessage, Order, OrderPreview, ToolTraceEntry, UserProfile } from '../types';
+
+type VoiceLang = 'auto' | 'english' | 'hinglish';
 
 interface Props {
   user?: UserProfile | null;
@@ -139,6 +141,15 @@ export function ChatPanel({ user, orders, onCartUpdate, onPreview, onOrderPlaced
   const [voiceError, setVoiceError] = useState<string | null>(null);
   const [transcribing, setTranscribing] = useState(false);
   const [voiceStatus, setVoiceStatus] = useState<string | null>(null);
+  const [voiceLang, setVoiceLang] = useState<VoiceLang>(() => {
+    try {
+      const v = localStorage.getItem('twiggy_voice_lang');
+      return v === 'english' || v === 'hinglish' || v === 'auto' ? v : 'auto';
+    } catch { return 'auto'; }
+  });
+  const [langPickerOpen, setLangPickerOpen] = useState(false);
+  const voiceLangRef = useRef<VoiceLang>('auto');
+  const shrutiLangRef = useRef<string | null>(null);
   const shrutiWorkerRef = useRef<Worker | null>(null);
   const shrutiReadyRef = useRef(false);
   const shrutiInitPromiseRef = useRef<Promise<boolean> | null>(null);
@@ -378,7 +389,7 @@ export function ChatPanel({ user, orders, onCartUpdate, onPreview, onOrderPlaced
       return;
     }
     const rec = new SR();
-    rec.lang = 'en-IN';
+    rec.lang = voiceLangRef.current === 'english' ? 'en-US' : 'en-IN';
     rec.continuous = true;
     rec.interimResults = true;
     rec.maxAlternatives = 1;
@@ -506,12 +517,12 @@ export function ChatPanel({ user, orders, onCartUpdate, onPreview, onOrderPlaced
     return shrutiInitPromiseRef.current;
   };
 
-  const shrutiTranscribe = (pcm16k: Float32Array): Promise<string> => new Promise((resolve, reject) => {
+  const shrutiTranscribe = (pcm16k: Float32Array, language: string | null): Promise<string> => new Promise((resolve, reject) => {
     const worker = shrutiWorkerRef.current;
     if (!worker) { reject(new Error('Shruti not ready')); return; }
     const id = shrutiNextIdRef.current++;
     shrutiWaitersRef.current.set(id, { resolve: (m: any) => resolve(m.text || ''), reject });
-    worker.postMessage({ type: 'transcribe', id, pcm: pcm16k, language: null }, [pcm16k.buffer]);
+    worker.postMessage({ type: 'transcribe', id, pcm: pcm16k, language }, [pcm16k.buffer]);
   });
 
   const wav16 = (pcm: Float32Array, rate: number): ArrayBuffer => {
@@ -550,7 +561,7 @@ export function ChatPanel({ user, orders, onCartUpdate, onPreview, onOrderPlaced
     shrutiBusyRef.current = true;
     try {
       const pcm16 = await decodeTo16k(wav16(snapshot, rate));
-      const text = (await shrutiTranscribe(pcm16)).trim();
+      const text = (await shrutiTranscribe(pcm16, shrutiLangRef.current)).trim();
       if (text) {
         const base = baseTranscriptRef.current;
         setInput(base ? `${base} ${text}` : text);
@@ -563,7 +574,7 @@ export function ChatPanel({ user, orders, onCartUpdate, onPreview, onOrderPlaced
     }
   };
 
-  const startShrutiRecording = async (): Promise<boolean> => {
+  const startShrutiRecording = async (mode: VoiceLang): Promise<boolean> => {
     if (!(window as any).isSecureContext) {
       setVoiceError('Voice input needs a secure page (https or localhost).');
       return false;
@@ -599,6 +610,7 @@ export function ChatPanel({ user, orders, onCartUpdate, onPreview, onOrderPlaced
     node.connect(mute);
     mute.connect(ctx.destination);
     stopRequestedRef.current = false;
+    shrutiLangRef.current = mode === 'english' ? 'en' : null;
     voiceModeRef.current = 'shruti';
     listeningRef.current = true;
     setListening(true);
@@ -640,20 +652,33 @@ export function ChatPanel({ user, orders, onCartUpdate, onPreview, onOrderPlaced
     if (!mediaRecorderRef.current) setListening(false);
   };
 
-  const toggleVoiceInput = async () => {
-    if (transcribing && !listening) return;
-    if (listening) { stopVoiceCapture(); return; }
+  const startVoiceForMode = async (mode: VoiceLang) => {
+    voiceLangRef.current = mode;
+    setVoiceLang(mode);
+    try { localStorage.setItem('twiggy_voice_lang', mode); } catch { /* storage unavailable */ }
     setVoiceError(null);
+    setVoiceStatus(null);
     baseTranscriptRef.current = input.trim();
     segmentSeqRef.current = 0;
     nextAppendSeqRef.current = 0;
     segmentResultsRef.current.clear();
     pendingUploadsRef.current = 0;
-    // Primary: Shruti on-device live transcription (Hindi+English+Hinglish,
-    // no server, no quota). Falls through to SpeechRecognition/chunked
-    // recording only if the engine/model cannot load in this browser.
+
+    const SR = (window as unknown as { SpeechRecognition?: any; webkitSpeechRecognition?: any }).SpeechRecognition
+      || (window as unknown as { webkitSpeechRecognition?: any }).webkitSpeechRecognition;
+
+    // English mode: live SpeechRecognition first (best English accuracy and
+    // true word-by-word interim when its service is reachable; a network
+    // failure there auto-falls back to chunked recording inside onerror).
+    if (mode === 'english' && SR && !srUnavailableRef.current) {
+      startSpeechRecognition();
+      return;
+    }
+
+    // Auto/Hinglish (and English when SR is unavailable): Shruti on-device
+    // live transcription — English mode pins its language to 'en'.
     try {
-      if (await startShrutiRecording()) return;
+      if (await startShrutiRecording(mode)) return;
     } catch (e: any) {
       const name = e?.name as string | undefined;
       setVoiceError(
@@ -668,17 +693,12 @@ export function ChatPanel({ user, orders, onCartUpdate, onPreview, onOrderPlaced
       setListening(false);
       return;
     }
-    // Fallback: live SpeechRecognition word-by-word interim captions.
-    // Once its service has failed with a network error this session, go
-    // straight to chunked recording instead of retrying it on every tap.
-    const SR = (window as unknown as { SpeechRecognition?: any; webkitSpeechRecognition?: any }).SpeechRecognition
-      || (window as unknown as { webkitSpeechRecognition?: any }).webkitSpeechRecognition;
+
+    // Shruti could not load: live SpeechRecognition, then chunked recording.
     if (SR && !srUnavailableRef.current) {
       startSpeechRecognition();
       return;
     }
-    // Fallback where SpeechRecognition is unavailable: live chunked
-    // MediaRecorder transcription (2s segments appended as they complete).
     const mediaDevices = (navigator as any).mediaDevices;
     if (mediaDevices?.getUserMedia && Boolean((window as any).MediaRecorder)) {
       try {
@@ -699,6 +719,18 @@ export function ChatPanel({ user, orders, onCartUpdate, onPreview, onOrderPlaced
       return;
     }
     setVoiceError('Voice input is not supported in this browser. Try Chrome or Edge.');
+  };
+
+  const toggleVoiceInput = () => {
+    if (transcribing && !listening) return;
+    if (listening) { stopVoiceCapture(); return; }
+    setVoiceError(null);
+    setLangPickerOpen((v) => !v);
+  };
+
+  const pickVoiceLang = (mode: VoiceLang) => {
+    setLangPickerOpen(false);
+    void startVoiceForMode(mode);
   };
 
   const sendMessage = async (textOverride?: string) => {
@@ -860,6 +892,28 @@ export function ChatPanel({ user, orders, onCartUpdate, onPreview, onOrderPlaced
         </div>
       )}
 
+      {langPickerOpen && (
+        <div className="lang-picker" role="menu" aria-label="Choose speaking language">
+          <div className="lang-picker-title">Speak in</div>
+          {([
+            { value: 'auto', label: 'Auto', desc: 'Detect English or Hinglish' },
+            { value: 'english', label: 'English', desc: 'Best for pure English' },
+            { value: 'hinglish', label: 'Hindi / Hinglish', desc: 'Best for mixed Hindi + English' },
+          ] as { value: VoiceLang; label: string; desc: string }[]).map((opt) => (
+            <button
+              key={opt.value}
+              type="button"
+              className={`lang-option${voiceLang === opt.value ? ' lang-option-active' : ''}`}
+              onClick={() => pickVoiceLang(opt.value)}
+            >
+              <span className="lang-option-label">{opt.label}</span>
+              <span className="lang-option-desc">{opt.desc}</span>
+              {voiceLang === opt.value && <Check size={15} />}
+            </button>
+          ))}
+        </div>
+      )}
+
       {(listening || transcribing || voiceError || voiceStatus) && (
         <div className={voiceError ? 'voice-error' : 'voice-status'} role="status">
           {voiceError || voiceStatus || (transcribing && !listening ? 'Transcribing your voice…' : 'Listening… speak now in English or Hinglish, then tap the mic to stop.')}
@@ -867,7 +921,7 @@ export function ChatPanel({ user, orders, onCartUpdate, onPreview, onOrderPlaced
       )}
 
       <div className="chat-input-bar">
-        <button className={`btn-ghost${listening ? ' mic-active' : ''}`} title={listening ? 'Stop listening' : 'Voice input'} aria-pressed={listening} disabled={transcribing && !listening} onClick={toggleVoiceInput}>
+        <button className={`btn-ghost${listening ? ' mic-active' : ''}`} title={listening ? 'Stop listening' : `Voice input (${voiceLang === 'english' ? 'English' : voiceLang === 'hinglish' ? 'Hindi/Hinglish' : 'Auto'})`} aria-pressed={listening} disabled={transcribing && !listening} onClick={toggleVoiceInput}>
           {listening ? <MicOff size={16} color="#ef4444" /> : <Mic size={16} />}
         </button>
         <button className="btn-ghost" title="Speak replies" onClick={() => setSpeakReplies((v) => !v)}>
