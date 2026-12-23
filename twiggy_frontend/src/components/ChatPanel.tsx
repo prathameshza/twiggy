@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   AlertTriangle, BookOpen, Bot, ChevronDown, ClipboardCheck, Eye, LoaderCircle, Mic, MicOff, PackageCheck,
-  RefreshCw, Search, Send, ShoppingCart, Trash2, Truck, UtensilsCrossed, Volume2, VolumeX, Wrench, XCircle,
+  RefreshCw, Search, Send, ShoppingCart, Trash2, Truck, Volume2, VolumeX, Wrench, XCircle,
 } from 'lucide-react';
 import { api, streamChat } from '../api/client';
 import type { CartState, ChatMessage, Order, OrderPreview, ToolTraceEntry, UserProfile } from '../types';
@@ -748,7 +748,7 @@ export function ChatPanel({ user, orders, onCartUpdate, onPreview, onOrderPlaced
       <div className="chat-messages" ref={messagesRef} onScroll={handleMessagesScroll}>
         {messages.length === 0 && (
           <div style={{ color: 'var(--muted)', fontSize: 14, margin: 'auto', textAlign: 'center', maxWidth: 420 }}>
-            <div className="empty-icon"><UtensilsCrossed size={24} /></div>
+            <div className="empty-icon"><img className="empty-icon-logo" src="/logo-mark.png" alt="Twiggy logo" /></div>
             <div style={{ fontSize: 22, fontWeight: 700, color: 'var(--text)', marginBottom: 6 }}>
               What are you craving today?
             </div>

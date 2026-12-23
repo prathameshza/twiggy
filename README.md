@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/brand/Twiggy-AI-Source.png" alt="Twiggy Genie logo" width="620" />
+</p>
+
 # Twiggy Genie — AI Food Ordering Over MCP
 
 **India AI Open — Round 2 (Build Track)**
