@@ -266,17 +266,25 @@ export function ChatPanel({ user, orders, onCartUpdate, onPreview, onOrderPlaced
   const appendTranscript = (text: string) => {
     const clean = text.trim();
     if (!clean || /^\d{1,2}:\d{2}(:\d{2})?$/.test(clean)) return;
-    // Drop words that repeat the tail of what's already committed. This stops
-    // duplication when a segment (or an SR->fallback handover) re-transcribes
-    // words that are already in the transcript, e.g. seg2 returning
-    // "suggest me khanda poha" when "suggest me khanda" is already there.
+    // Drop the longest prefix of the new text that already appears contiguously
+    // in the recent transcript. This stops duplication when a segment (or an
+    // SR->fallback handover, or a restarted SR session) re-transcribes words
+    // that are already committed — even with filler words in between, e.g.
+    // seg2 returning "suggest me khanda poha" when "suggest me khanda" is
+    // already there, or SR re-emitting the same final result twice.
     const wordsOf = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}\s']/gu, '').split(/\s+/).filter(Boolean);
     const baseWords = wordsOf(baseTranscriptRef.current);
     const newWords = wordsOf(clean);
+    const recent = baseWords.slice(-15);
     let overlap = 0;
-    const maxOverlap = Math.min(baseWords.length, newWords.length);
+    const maxOverlap = Math.min(recent.length, newWords.length);
     for (let k = maxOverlap; k > 0; k--) {
-      if (baseWords.slice(-k).join(' ') === newWords.slice(0, k).join(' ')) { overlap = k; break; }
+      const prefix = newWords.slice(0, k).join(' ');
+      let found = false;
+      for (let i = 0; i + k <= recent.length; i++) {
+        if (recent.slice(i, i + k).join(' ') === prefix) { found = true; break; }
+      }
+      if (found) { overlap = k; break; }
     }
     const remaining = overlap ? clean.split(/\s+/).slice(overlap).join(' ') : clean;
     if (!remaining.trim()) return;
@@ -399,8 +407,7 @@ export function ChatPanel({ user, orders, onCartUpdate, onPreview, onOrderPlaced
         const res = event.results[i];
         const txt = res?.[0]?.transcript || '';
         if (res?.isFinal) {
-          const clean = txt.trim();
-          if (clean) baseTranscriptRef.current = baseTranscriptRef.current ? `${baseTranscriptRef.current} ${clean}` : clean;
+          appendTranscript(txt);
         } else {
           interim += txt;
         }
