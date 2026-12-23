@@ -56,8 +56,8 @@ export function AuthPage({ onAuth }: Props) {
     <div className="auth-wrap">
       <div className="auth-card">
         <div className="auth-brand">
-          <img className="auth-brand-mark" src="/logo-mark.png" alt="Twiggy logo" />
-          <img className="auth-brand-word" src="/logo-wordmark-white.png" alt="Twiggy" />
+          <img className="auth-brand-mark" src="/logo.png" alt="Twiggy logo" />
+          <img className="auth-brand-word" src="/logo-wordmark.png" alt="Twiggy" />
         </div>
         <p style={{ color: 'var(--muted)', fontSize: 13, margin: '8px 0 0' }}>
           Order food safely from AI over MCP — diet, allergen & budget guardrails enforced in code.

@@ -748,7 +748,7 @@ export function ChatPanel({ user, orders, onCartUpdate, onPreview, onOrderPlaced
       <div className="chat-messages" ref={messagesRef} onScroll={handleMessagesScroll}>
         {messages.length === 0 && (
           <div style={{ color: 'var(--muted)', fontSize: 14, margin: 'auto', textAlign: 'center', maxWidth: 420 }}>
-            <div className="empty-icon"><img className="empty-icon-logo" src="/logo-mark.png" alt="Twiggy logo" /></div>
+            <div className="empty-icon"><img className="empty-icon-logo" src="/logo.png" alt="Twiggy logo" /></div>
             <div style={{ fontSize: 22, fontWeight: 700, color: 'var(--text)', marginBottom: 6 }}>
               What are you craving today?
             </div>

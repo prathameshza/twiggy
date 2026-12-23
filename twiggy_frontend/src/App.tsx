@@ -90,7 +90,7 @@ export function App() {
     <div className="app-shell">
       <header className="topbar">
         <div className="brand">
-          <img className="brand-logo" src="/logo-mark.png" alt="Twiggy logo" />
+          <img className="brand-logo" src="/logo.png" alt="Twiggy logo" />
           <span>Twiggy Genie</span>
           <span className="badge badge-ok">{user.diet}</span>
           {user.allergens.length > 0 && (
