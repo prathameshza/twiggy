@@ -238,6 +238,11 @@ export function ChatPanel({ user, orders, onCartUpdate, onPreview, onOrderPlaced
   const [speakReplies, setSpeakReplies] = useState(false);
   const [voiceError, setVoiceError] = useState<string | null>(null);
   const [voiceStatus, setVoiceStatus] = useState<string | null>(null);
+  const [waveLevels, setWaveLevels] = useState<number[]>(() => Array(28).fill(0.05));
+  const [liveInterim, setLiveInterim] = useState('');
+  const waveLevelRef = useRef(0);
+  const waveLastPushRef = useRef(0);
+  const interimSegRef = useRef(0);
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const baseTranscriptRef = useRef('');
   const listeningRef = useRef(false);
@@ -408,6 +413,9 @@ export function ChatPanel({ user, orders, onCartUpdate, onPreview, onOrderPlaced
     voiceModeRef.current = null;
     setListening(false);
     setVoiceStatus(null);
+    waveLevelRef.current = 0;
+    setWaveLevels(Array(28).fill(0.05));
+    setLiveInterim('');
   };
 
   const liveSendChunk = (b64: string) => {
@@ -421,6 +429,17 @@ export function ChatPanel({ user, orders, onCartUpdate, onPreview, onOrderPlaced
   };
 
   const liveFeedPcm = (block: Float32Array, inRate: number) => {
+    // Speech-wave level from this block's energy, smoothed with decay.
+    let sumSq = 0;
+    for (let i = 0; i < block.length; i++) sumSq += block[i] * block[i];
+    const rms = Math.sqrt(sumSq / Math.max(1, block.length));
+    waveLevelRef.current = Math.max(Math.min(1, rms * 8), waveLevelRef.current * 0.78);
+    const nowMs = performance.now();
+    if (nowMs - waveLastPushRef.current > 70) {
+      waveLastPushRef.current = nowMs;
+      const lvl = waveLevelRef.current;
+      setWaveLevels((prev) => [...prev.slice(1), lvl]);
+    }
     const st = liveResampleRef.current;
     const ratio = inRate / 16000;
     const merged = new Float32Array(st.buf.length + block.length);
@@ -558,10 +577,13 @@ export function ChatPanel({ user, orders, onCartUpdate, onPreview, onOrderPlaced
         liveInterimRef.current = t;
         const base = baseTranscriptRef.current;
         setInput(t ? (base ? `${base} ${t}` : t) : base);
+        setLiveInterim(t);
       }
       const fin = sc.inputTranscription?.text as string | undefined;
       if (fin !== undefined) {
         liveInterimRef.current = '';
+        interimSegRef.current++;
+        setLiveInterim('');
         if (fin.trim()) appendTranscript(transliterateDevanagari(fin));
         const waiters = liveFinalWaitersRef.current;
         liveFinalWaitersRef.current = [];
@@ -821,12 +843,31 @@ export function ChatPanel({ user, orders, onCartUpdate, onPreview, onOrderPlaced
 
       {(listening || voiceError || voiceStatus) && (
         <div className={voiceError ? 'voice-error' : 'voice-status'} role="status">
-          {voiceError || voiceStatus || 'Listening… speak now in English or Hinglish, then tap the mic to stop.'}
+          {voiceError || voiceStatus || (
+            <>
+              <span className="voice-wave" aria-hidden="true">
+                {waveLevels.map((lvl, i) => {
+                  const center = (waveLevels.length - 1) / 2;
+                  const env = 1 - (Math.abs(i - center) / center) * 0.45;
+                  return <span key={i} style={{ height: `${Math.max(4, Math.round((4 + lvl * 24) * env))}px` }} />;
+                })}
+              </span>
+              <span className="voice-caption">
+                {liveInterim ? (
+                  liveInterim.split(/\s+/).filter(Boolean).map((w, i) => (
+                    <span key={`${interimSegRef.current}:${i}`} className="forming-word" style={{ animationDelay: `${Math.min(i * 45, 270)}ms` }}>{w}</span>
+                  ))
+                ) : (
+                  <span className="voice-caption-label">Listening… speak now in English or Hinglish, then tap the mic to stop.</span>
+                )}
+              </span>
+            </>
+          )}
         </div>
       )}
 
       <div className="chat-input-bar">
-        <button className={`btn-ghost${listening ? ' mic-active' : ''}`} title={listening ? 'Stop listening' : 'Voice input'} aria-pressed={listening} onClick={() => void toggleVoiceInput()}>
+        <button className={`btn-ghost${listening ? ' mic-active' : ''}`} title={listening ? 'Stop listening' : 'Voice input'} aria-pressed={listening} style={listening ? { transform: `scale(${1 + (waveLevels[waveLevels.length - 1] ?? 0) * 0.08})` } : undefined} onClick={() => void toggleVoiceInput()}>
           {listening ? <MicOff size={16} color="#ef4444" /> : <Mic size={16} />}
         </button>
         <button className="btn-ghost" title="Speak replies" onClick={() => setSpeakReplies((v) => !v)}>

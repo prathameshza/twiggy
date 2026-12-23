@@ -327,6 +327,18 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); box-sha
   50% { opacity: 0.35; }
   100% { opacity: 1; }
 }
+.voice-wave { display: inline-flex; align-items: center; gap: 3px; height: 28px; flex: none; }
+.voice-wave span { width: 4px; min-height: 4px; border-radius: 999px; background: var(--accent); transition: height 0.12s var(--ease); }
+.voice-caption { color: var(--text); font-size: 13px; min-width: 0; line-height: 1.4; }
+.voice-caption-label { color: var(--muted); }
+.forming-word { display: inline-block; margin-right: 0.28em; font-weight: 600; animation: formingWord 0.38s var(--ease) both; }
+@keyframes formingWord {
+  from { opacity: 0; transform: translateY(7px); filter: blur(3px); }
+  to { opacity: 1; transform: none; filter: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .voice-wave span { height: 10px !important; }
+}
 .voice-error { padding: 8px 20px 0; font-size: 12px; color: #b42318; }
 .mic-active {
   color: #b42318;
