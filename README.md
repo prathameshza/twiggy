@@ -58,7 +58,9 @@ npm run dev
 
 ```powershell
 $body = @{ diet = "veg"; allergens = @("peanut"); city = "Bengaluru"; budget = 400 } | ConvertTo-Json
-Invoke-RestMethod -Method Post -Uri https://twiggy-gold.vercel.app/api/eval/token -ContentType "application/json" -Body $body
+$res = Invoke-RestMethod -Method Post -Uri https://twiggy-gold.vercel.app/api/eval/token -ContentType "application/json" -Body $body
+$res.token    # full token (~259 chars). Always assign to $res first: bare Invoke-RestMethod output is table-formatted and truncates the token with "..."
+$res.token | Set-Content token.txt   # optional: save it for MCP clients/scripts that read a file
 ```
 
 **Windows cmd.exe** (note the `\"` escapes — cmd does not treat single quotes as string delimiters):
@@ -66,6 +68,7 @@ Invoke-RestMethod -Method Post -Uri https://twiggy-gold.vercel.app/api/eval/toke
 ```bat
 curl -X POST https://twiggy-gold.vercel.app/api/eval/token -H "Content-Type: application/json" -d "{\"diet\":\"veg\",\"allergens\":[\"peanut\"],\"city\":\"Bengaluru\",\"budget\":400}"
 ```
+(Add `-o token.json` to save the full JSON response to a file instead of copying from the terminal.)
 
 **macOS / Linux / Git Bash:**
 
