@@ -44,6 +44,106 @@ function buildTemplateSuggestions(user?: UserProfile | null, orders?: Order[] | 
   return picks;
 }
 
+// Shruti's Hindi model sometimes flips English/Hinglish speech to Devanagari
+// on later snapshots, overwriting correct Roman text. Transliterate any
+// Devanagari result back to Roman so the input stays in Latin script.
+export function transliterateDevanagari(text: string): string {
+  if (!/[ऀ-ॿ]/.test(text)) return text;
+  const vowels: Record<string, string> = {
+    'अ': 'a', 'आ': 'a', 'इ': 'i', 'ई': 'i', 'उ': 'u', 'ऊ': 'u', 'ऋ': 'ri', 'ऌ': 'ri',
+    'ए': 'e', 'ऐ': 'ai', 'ओ': 'o', 'औ': 'au', 'ऑ': 'o', 'ॐ': 'om',
+  };
+  const cons: Record<string, string> = {
+    'क': 'k', 'ख': 'kh', 'ग': 'g', 'घ': 'gh', 'ङ': 'ng', 'च': 'ch', 'छ': 'chh', 'ज': 'j', 'झ': 'jh',
+    'ञ': 'ny', 'ट': 't', 'ठ': 'th', 'ड': 'd', 'ढ': 'dh', 'ण': 'n', 'त': 't', 'थ': 'th', 'द': 'd',
+    'ध': 'dh', 'न': 'n', 'प': 'p', 'फ': 'ph', 'ब': 'b', 'भ': 'bh', 'म': 'm', 'य': 'y', 'र': 'r',
+    'ल': 'l', 'व': 'v', 'श': 'sh', 'ष': 'sh', 'स': 's', 'ह': 'h',
+  };
+  const matras: Record<string, string> = {
+    'ा': 'a', 'ि': 'i', 'ी': 'i', 'ु': 'u', 'ू': 'u', 'ृ': 'ri', 'ॄ': 'ri', 'े': 'e', 'ै': 'ai',
+    'ो': 'o', 'ौ': 'au', 'ॅ': 'e', 'ॉ': 'o',
+  };
+  const digits: Record<string, string> = {
+    '०': '0', '१': '1', '२': '2', '३': '3', '४': '4', '५': '5', '६': '6', '७': '7', '८': '8', '९': '9',
+  };
+  // Parse each word into syllable units (onset + vowel), then apply Hindi
+  // schwa rules: word-final inherent 'a' is dropped, and a medial inherent
+  // 'a' is dropped when the next syllable has a non-schwa vowel
+  // (कटली ka-ta-lī -> katli, सपना sa-pa-nā -> sapna, but समझ -> samajh).
+  interface Unit { onset: string; vowel: string; schwa: boolean; suffix: string }
+  const renderWord = (word: string): string => {
+    const units: Unit[] = [];
+    let onset = '';
+    let suffix = '';
+    let i = 0;
+    const chars = [...word];
+    const flush = (vowel: string, schwa: boolean) => {
+      units.push({ onset, vowel, schwa, suffix });
+      onset = '';
+      suffix = '';
+    };
+    while (i < chars.length) {
+      const ch = chars[i];
+      if (cons[ch]) {
+        onset += cons[ch];
+        i++;
+        // conjunct cluster: consonant + halant + consonant...
+        while (chars[i] === '्' && cons[chars[i + 1]]) {
+          onset += cons[chars[i + 1]];
+          i += 2;
+        }
+        if (chars[i] === '्') i++; // trailing halant: no vowel for this onset
+        const next = chars[i];
+        if (next && matras[next]) { flush(matras[next], false); i++; }
+        else if (next && vowels[next]) { flush('', true); units.push({ onset: '', vowel: vowels[next], schwa: false, suffix: '' }); i++; }
+        else flush('a', true); // inherent schwa
+        // anusvara/visarga belong to the syllable just flushed
+        while (chars[i] === 'ं' || chars[i] === 'ँ' || chars[i] === 'ः') {
+          units[units.length - 1].suffix += chars[i] === 'ः' ? 'h' : 'n';
+          i++;
+        }
+        continue;
+      }
+      if (vowels[ch]) {
+        units.push({ onset: '', vowel: vowels[ch], schwa: false, suffix: '' });
+        i++;
+        while (chars[i] === 'ं' || chars[i] === 'ँ' || chars[i] === 'ः') {
+          units[units.length - 1].suffix += chars[i] === 'ः' ? 'h' : 'n';
+          i++;
+        }
+        continue;
+      }
+      if (digits[ch]) { units.push({ onset: '', vowel: digits[ch], schwa: false, suffix: '' }); i++; continue; }
+      if (ch === 'ं' || ch === 'ँ' || ch === 'ः') {
+        if (units.length) units[units.length - 1].suffix += ch === 'ः' ? 'h' : 'n';
+        i++;
+        continue;
+      }
+      if (ch === '़' || ch === '‍' || ch === '‌') { i++; continue; }
+      // any other character (Latin, punctuation): its own unit
+      units.push({ onset: ch, vowel: '', schwa: false, suffix: '' });
+      i++;
+    }
+    return units.map((u, idx) => {
+      let v = u.vowel;
+      if (u.schwa) {
+        const isFinal = idx === units.length - 1;
+        const next = units[idx + 1];
+        if (isFinal || (idx > 0 && next && !next.schwa && next.vowel)) v = '';
+      }
+      return u.onset + v + u.suffix;
+    }).join('');
+  };
+  const collapsed = text.split(/(\s+)/).map((part) => (/^\s+$/.test(part) || part === '' ? part : renderWord(part))).join('').replace(/ +/g, ' ').trim();
+  // English loanwords heard through Hindi phonetics (e.g. फोर्डर/ऑर्टर for
+  // "order", में for "me") — restore the intended command words.
+  const corrections: Record<string, string> = {
+    fordar: 'order', phordar: 'order', forder: 'order', phorder: 'order',
+    ortar: 'order', ordar: 'order', men: 'me',
+  };
+  return collapsed.split(' ').map((w) => corrections[w.toLowerCase()] ?? w).join(' ');
+}
+
 const TOOL_META: Record<string, { label: string; Icon: any }> = {
   search_restaurants: { label: 'Searched restaurants', Icon: Search },
   get_menu: { label: 'Viewed menu', Icon: BookOpen },
@@ -455,6 +555,23 @@ export function ChatPanel({ user, orders, onCartUpdate, onPreview, onOrderPlaced
           setListening(false);
         };
         void (async () => {
+          // English: chunked Gemini transcription next — Shruti's Hindi model
+          // flips English speech to Devanagari on later snapshots. Other
+          // modes keep Shruti primary (its snapshots are transliterated).
+          const md = (navigator as any).mediaDevices;
+          if (voiceLangRef.current === 'english' && md?.getUserMedia && Boolean((window as any).MediaRecorder)) {
+            try {
+              await startRecording();
+              return;
+            } catch (e: any) {
+              const name = e?.name as string | undefined;
+              if (name === 'NotAllowedError' || name === 'SecurityError' || name === 'NotFoundError' || name === 'OverconstrainedError') {
+                micError(e);
+                return;
+              }
+              // fall through to Shruti
+            }
+          }
           try {
             if (await startShrutiRecording(voiceLangRef.current)) return;
           } catch (e: any) {
@@ -599,7 +716,7 @@ export function ChatPanel({ user, orders, onCartUpdate, onPreview, onOrderPlaced
     shrutiBusyRef.current = true;
     try {
       const pcm16 = await decodeTo16k(wav16(snapshot, rate));
-      const text = (await shrutiTranscribe(pcm16, shrutiLangRef.current)).trim();
+      const text = transliterateDevanagari((await shrutiTranscribe(pcm16, shrutiLangRef.current)).trim());
       if (text) {
         const base = baseTranscriptRef.current;
         setInput(base ? `${base} ${text}` : text);
@@ -713,8 +830,34 @@ export function ChatPanel({ user, orders, onCartUpdate, onPreview, onOrderPlaced
       return;
     }
 
-    // Auto/Hinglish (and English when SR is unavailable): Shruti on-device
-    // live transcription — English mode pins its language to 'en'.
+    // English when SR is unavailable: chunked Gemini transcription. Shruti
+    // is NOT used for English — its Hindi model flips English speech to
+    // Devanagari on later snapshots, overwriting correct Roman text.
+    if (mode === 'english') {
+      const englishMedia = (navigator as any).mediaDevices;
+      if (englishMedia?.getUserMedia && Boolean((window as any).MediaRecorder)) {
+        try {
+          await startRecording();
+        } catch (e: any) {
+          const name = e?.name as string | undefined;
+          setVoiceError(
+            name === 'NotAllowedError' || name === 'SecurityError'
+              ? 'Microphone permission denied — allow microphone access for this site in your browser settings, then try again.'
+              : name === 'NotFoundError' || name === 'OverconstrainedError'
+                ? 'No microphone found — connect a mic and try again.'
+                : 'Could not start the microphone — please try again.',
+          );
+          voiceModeRef.current = null;
+          listeningRef.current = false;
+          setListening(false);
+        }
+        return;
+      }
+      // No MediaRecorder support: fall through to Shruti with 'en' pin below.
+    }
+
+    // Auto/Hinglish: Shruti on-device live transcription (snapshots are
+    // transliterated to Roman if the model emits Devanagari).
     try {
       if (await startShrutiRecording(mode)) return;
     } catch (e: any) {
