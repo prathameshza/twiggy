@@ -123,10 +123,6 @@ def transcribe_audio(
     return {"text": text}
 
 
-class LiveTokenRequest(BaseModel):
-    mode: str = "auto"
-
-
 _vocab_cache: dict[str, Any] = {"at": 0.0, "words": []}
 
 
@@ -152,7 +148,6 @@ def _dish_vocabulary() -> list[str]:
 
 @router.post("/live-token")
 def live_token(
-    body: LiveTokenRequest,
     user: dict[str, Any] = Depends(get_current_user),
 ) -> dict[str, Any]:
     """Mint a short-lived ephemeral token for Gemini Transcribe Live.
@@ -165,11 +160,10 @@ def live_token(
     if not settings.google_api_key:
         raise HTTPException(status_code=503, detail="Live transcription is not configured on the server.")
 
-    language_codes = ["en-IN"] if body.mode == "english" else []
     setup: dict[str, Any] = {
         "generationConfig": {"responseModalities": ["TEXT"]},
         "inputAudioTranscription": {
-            "languageCodes": language_codes,
+            "languageCodes": [],  # automatic detection: English, Hindi, Hinglish code-switching
             "customVocabulary": _dish_vocabulary(),
         },
     }

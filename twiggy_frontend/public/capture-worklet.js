@@ -1,7 +1,7 @@
-// AudioWorklet for the Shruti browser example: hands microphone samples to the page as mono float blocks of 4,096
-// samples at the audio context's own rate (usually 44.1 or 48 kHz). The page converts them to 16 kHz. Nothing leaves
-// the device.
-class ShrutiCapture extends AudioWorkletProcessor {
+// AudioWorklet for mic capture: hands microphone samples to the page as mono
+// float blocks of 4,096 samples at the audio context's own rate (usually
+// 44.1 or 48 kHz). The page resamples to 16 kHz PCM for Gemini Transcribe Live.
+class MicCapture extends AudioWorkletProcessor {
   constructor() {
     super()
     this.block = new Float32Array(4096)
@@ -46,4 +46,4 @@ class ShrutiCapture extends AudioWorkletProcessor {
   }
 }
 
-registerProcessor('shruti-capture', ShrutiCapture)
+registerProcessor('mic-capture', MicCapture)
