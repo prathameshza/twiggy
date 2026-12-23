@@ -13,6 +13,24 @@ from twiggy_backend.services.llm_provider import call_gemini, call_nvidia_nim
 
 MAX_TOOL_ROUNDS = 10
 
+# Gemini quota cooldown: after a 429/quota failure, prefer NVIDIA NIM for a
+# while instead of burning every turn on a dead Gemini call first.
+_GEMINI_COOLDOWN_UNTIL = 0.0
+_GEMINI_COOLDOWN_SECONDS = 600
+
+
+def _is_quota_error(exc: Exception) -> bool:
+    msg = str(exc).lower()
+    return "429" in msg or "resource_exhausted" in msg or "quota" in msg
+
+
+def _nvidia_available() -> bool:
+    return bool(os.getenv("NVIDIA_API_KEY", "").strip())
+
+
+def _gemini_in_cooldown() -> bool:
+    return time.time() < _GEMINI_COOLDOWN_UNTIL
+
 # Exact tool schemas matching the 8 MCP tools (+ update/remove cart convenience for multi-turn UX)
 TOOL_DECLARATIONS: list[dict[str, Any]] = [
     {
@@ -202,9 +220,13 @@ def clear_chat_history(user_id: str, session_id: str = "default") -> None:
 
 def _select_provider(preferred: str | None = None) -> str:
     env_choice = (preferred or os.getenv("LLM_PROVIDER", "")).strip().lower()
-    if env_choice in {"gemini", "nvidia"}:
-        return env_choice
-    if os.getenv("GOOGLE_API_KEY", "").strip():
+    if env_choice == "nvidia":
+        return "nvidia"
+    if env_choice == "gemini":
+        if _gemini_in_cooldown() and _nvidia_available():
+            return "nvidia"
+        return "gemini"
+    if os.getenv("GOOGLE_API_KEY", "").strip() and not _gemini_in_cooldown():
         return "gemini"
     if os.getenv("NVIDIA_API_KEY", "").strip():
         return "nvidia"
@@ -246,7 +268,7 @@ def _fallback_summary(user: dict[str, Any], tool_trace: list[dict[str, Any]]) ->
     return "I couldn't put together a recommendation just yet — try telling me a cuisine, a spice level, or a budget (e.g. \"spicy veg under ₹300\")."
 
 
-def run_genie_turn(
+def _run_genie_turn_inner(
     user: dict[str, Any],
     message: str,
     *,
@@ -254,7 +276,7 @@ def run_genie_turn(
     persist: bool = True,
     provider: str | None = None,
 ) -> Iterator[dict[str, Any]]:
-    """Generator yielding structured events for SSE streaming and evals."""
+    """One provider's turn. Generator yielding structured SSE/eval events."""
     start_t = time.perf_counter()
     active_provider = _select_provider(provider)
     usuals = commerce_service.get_user_usuals(user, limit=3)
@@ -420,3 +442,38 @@ def run_genie_turn(
             "latency_ms": latency_ms,
         },
     }
+
+
+def run_genie_turn(
+    user: dict[str, Any],
+    message: str,
+    *,
+    session_id: str = "default",
+    persist: bool = True,
+    provider: str | None = None,
+) -> Iterator[dict[str, Any]]:
+    """Public entry point: Gemini turn with automatic NVIDIA NIM fallback.
+
+    On a Gemini quota/transient failure **before any event has been
+    emitted** (i.e. the first LLM call failed, so no tool has run yet),
+    the turn is retried transparently on NVIDIA and Gemini enters a
+    10-minute cooldown for following turns. If the failure happens after
+    tools already ran, it propagates (sanitized by the router) rather
+    than risking duplicate tool execution.
+    """
+    global _GEMINI_COOLDOWN_UNTIL
+    active = _select_provider(provider)
+    yielded = 0
+    try:
+        for ev in _run_genie_turn_inner(user, message, session_id=session_id, persist=persist, provider=provider):
+            yielded += 1
+            yield ev
+    except Exception as exc:
+        if active == "gemini" and _is_quota_error(exc) and _nvidia_available():
+            _GEMINI_COOLDOWN_UNTIL = time.time() + _GEMINI_COOLDOWN_SECONDS
+            if yielded == 0:
+                yield from _run_genie_turn_inner(
+                    user, message, session_id=session_id, persist=False, provider="nvidia"
+                )
+                return
+        raise

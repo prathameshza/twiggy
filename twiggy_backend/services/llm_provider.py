@@ -70,7 +70,9 @@ def call_gemini(
         except Exception as exc:
             last_exc = exc
             msg = str(exc).lower()
-            if ("429" in msg or "quota" in msg or "resource_exhausted" in msg or "503" in msg) and attempt < max_retries - 1:
+            transient = any(code in msg for code in ("429", "503", "500", "resource_exhausted", "service unavailable"))
+            daily_quota = "per day" in msg or "perday" in msg
+            if transient and not daily_quota and attempt < max_retries - 1:
                 time.sleep(2.0 * (2**attempt))
                 continue
             raise

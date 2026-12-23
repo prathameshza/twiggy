@@ -98,4 +98,5 @@ export interface ChatMessage {
   content: string;
   tool_trace?: ToolTraceEntry[];
   streaming?: boolean;
+  error?: boolean;
 }

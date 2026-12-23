@@ -126,7 +126,24 @@ def chat_stream(
             ):
                 yield f"event: {ev['event']}\ndata: {json.dumps(ev['data'])}\n\n"
         except Exception as exc:
-            yield f"event: error\ndata: {json.dumps({'message': str(exc)})}\n\n"
+            raw = str(exc)
+            low = raw.lower()
+            if "429" in low or "resource_exhausted" in low or "quota" in low:
+                payload = {
+                    "code": "QUOTA_EXCEEDED",
+                    "message": "Genie's AI service has hit its usage limit. Please try again in a few minutes — your cart and order tools are unaffected.",
+                }
+            elif "404" in low or "not found" in low or "not supported" in low:
+                payload = {
+                    "code": "MODEL_UNAVAILABLE",
+                    "message": "The AI model is temporarily unavailable. Please try again in a moment.",
+                }
+            else:
+                payload = {
+                    "code": "AGENT_ERROR",
+                    "message": "Something went wrong while Genie was working. Please try again.",
+                }
+            yield f"event: error\ndata: {json.dumps(payload)}\n\n"
 
     return StreamingResponse(
         event_gen(),

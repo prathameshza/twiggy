@@ -698,8 +698,11 @@ export function ChatPanel({ onCartUpdate, onPreview, onOrderPlaced }: Props) {
       },
       onError: (msg) => {
         setActiveTool(null);
+        const friendly = /429|RESOURCE_EXHAUSTED|quota/i.test(msg)
+          ? "Genie's AI service has hit its usage limit. Please try again in a few minutes."
+          : msg;
         setMessages((prev) =>
-          prev.map((m) => (m.id === assistantId ? { ...m, content: `Error: ${msg}`, streaming: false } : m))
+          prev.map((m) => (m.id === assistantId ? { ...m, content: friendly, streaming: false, error: true } : m))
         );
       },
     });
@@ -741,8 +744,10 @@ export function ChatPanel({ onCartUpdate, onPreview, onOrderPlaced }: Props) {
         )}
 
         {messages.map((m) => (
-          <div key={m.id} className={`msg ${m.role === 'user' ? 'msg-user' : 'msg-assistant'}`}>
-            {m.role === 'assistant' && (
+          <div key={m.id} className={m.error ? 'msg msg-error' : `msg ${m.role === 'user' ? 'msg-user' : 'msg-assistant'}`}>
+            {m.error ? (
+              <div className="msg-head msg-error-head"><AlertTriangle size={13} /> Something went wrong</div>
+            ) : m.role === 'assistant' && (
               <div className="msg-head"><Bot size={13} /> Genie</div>
             )}
             <div>{m.role === 'assistant' ? renderRichText(m.content || (m.streaming ? 'Thinking…' : '')) : (m.content || '')}</div>
