@@ -104,8 +104,13 @@ export async function streamChat(message: string, handlers: StreamHandlers): Pro
   });
 
   if (!res.ok || !res.body) {
-    const errText = await res.text();
-    handlers.onError?.(errText || `Chat failed (${res.status})`);
+    let msg = `Chat failed (${res.status})`;
+    try {
+      const data = await res.json();
+      const detail = data?.detail;
+      msg = (typeof detail === 'string' ? detail : detail?.message) || data?.message || msg;
+    } catch { /* non-JSON error body: keep the status message */ }
+    handlers.onError?.(msg);
     return;
   }
 

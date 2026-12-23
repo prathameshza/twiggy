@@ -752,7 +752,9 @@ export function ChatPanel({ user, orders, onCartUpdate, onPreview, onOrderPlaced
         setActiveTool(null);
         const friendly = /429|RESOURCE_EXHAUSTED|quota/i.test(msg)
           ? "Genie's AI service has hit its usage limit. Please try again in a few minutes."
-          : msg;
+          : /401|unauthorized|invalid or expired|missing authorization/i.test(msg)
+            ? 'Your session has expired. Please log in again.'
+            : msg;
         setMessages((prev) =>
           prev.map((m) => (m.id === assistantId ? { ...m, content: friendly, streaming: false, error: true } : m))
         );

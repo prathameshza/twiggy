@@ -15,6 +15,23 @@ _pool: Any = None
 _pool_lock = threading.Lock()
 
 
+def _check_conn(conn: Any) -> bool:
+    """Pool checkout validation: Neon pooler drops idle connections, so
+    verify liveness with a cheap SELECT 1 before handing a connection out."""
+    try:
+        conn.execute("SELECT 1")
+        return True
+    except Exception:
+        return False
+
+
+def _safe_rollback(conn: Any) -> None:
+    try:
+        conn.rollback()
+    except Exception:
+        pass
+
+
 def _use_pool() -> bool:
     return os.getenv("USE_DB_POOL", "").strip().lower() in {"1", "true", "yes"}
 
@@ -39,6 +56,9 @@ def _get_pool() -> Any:
                     min_size=1,
                     max_size=4,
                     timeout=30,
+                    max_idle=60,
+                    max_lifetime=300,
+                    check=_check_conn,
                     kwargs={"row_factory": dict_row},
                     name="twiggy-pool",
                     open=True,
@@ -66,7 +86,7 @@ def get_conn() -> Iterator[psycopg.Connection]:
                 yield conn
                 conn.commit()
             except Exception:
-                conn.rollback()
+                _safe_rollback(conn)
                 raise
         return
     conn = psycopg.connect(get_database_url(), row_factory=dict_row, autocommit=False)
@@ -74,7 +94,7 @@ def get_conn() -> Iterator[psycopg.Connection]:
         yield conn
         conn.commit()
     except Exception:
-        conn.rollback()
+        _safe_rollback(conn)
         raise
     finally:
         conn.close()

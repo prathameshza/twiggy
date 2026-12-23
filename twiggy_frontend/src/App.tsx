@@ -39,17 +39,25 @@ export function App() {
       setLoading(false);
       return;
     }
+    let cancelled = false;
     Promise.allSettled([api.getProfile(), api.getCart(), api.listOrders()])
       .then(([profile, cartRes, ordersRes]) => {
+        if (cancelled) return;
         if (profile.status === 'rejected') {
-          setToken(null);
+          // Only a real auth rejection may clear the token. Transient
+          // 500/network failures must not nuke a valid session, and a late
+          // rejection from a superseded mount must never clear a fresh one
+          // (StrictMode double-invokes effects in dev).
+          const msg = String((profile.reason as any)?.message || profile.reason || '');
+          if (/401|unauthorized|invalid or expired|missing authorization/i.test(msg)) setToken(null);
           return;
         }
         setUser(profile.value.user);
         if (cartRes.status === 'fulfilled') setCart(cartRes.value);
         if (ordersRes.status === 'fulfilled') setOrders(ordersRes.value.orders);
       })
-      .finally(() => setLoading(false));
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
   }, []);
 
   const handleAuth = async (u: UserProfile) => {
