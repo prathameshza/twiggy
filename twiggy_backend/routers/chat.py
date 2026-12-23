@@ -3,6 +3,9 @@ from __future__ import annotations
 import json
 import re
 import time
+import urllib.error
+import urllib.request
+from datetime import datetime, timedelta, timezone
 from typing import Any, Iterator
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
@@ -118,6 +121,89 @@ def transcribe_audio(
     if text and all(ch.isdigit() or ch in ":.- " for ch in text):
         text = ""
     return {"text": text}
+
+
+class LiveTokenRequest(BaseModel):
+    mode: str = "auto"
+
+
+_vocab_cache: dict[str, Any] = {"at": 0.0, "words": []}
+
+
+def _dish_vocabulary() -> list[str]:
+    """Dish names used to bias Gemini Live recognition (cached for an hour)."""
+    now = time.time()
+    if _vocab_cache["words"] and now - float(_vocab_cache["at"]) < 3600:
+        return list(_vocab_cache["words"])
+    words: list[str] = []
+    try:
+        with get_conn() as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT DISTINCT name FROM dishes ORDER BY name LIMIT 400")
+                words = [str(r["name"]) for r in cur.fetchall() if r.get("name")]
+    except Exception:
+        words = []
+    if not words:
+        words = ["Kaju Katli", "Vada Pav", "Paneer Tikka", "Biryani", "Masala Dosa", "Momos", "Pav Bhaji"]
+    _vocab_cache["at"] = now
+    _vocab_cache["words"] = words
+    return words
+
+
+@router.post("/live-token")
+def live_token(
+    body: LiveTokenRequest,
+    user: dict[str, Any] = Depends(get_current_user),
+) -> dict[str, Any]:
+    """Mint a short-lived ephemeral token for Gemini Transcribe Live.
+
+    The browser connects directly to the Live API with this token (API key
+    never leaves the server), constrained to the transcribe model and this
+    session's setup, which is echoed back for the client to send verbatim.
+    """
+    settings = get_settings()
+    if not settings.google_api_key:
+        raise HTTPException(status_code=503, detail="Live transcription is not configured on the server.")
+
+    language_codes = ["en-IN"] if body.mode == "english" else []
+    setup: dict[str, Any] = {
+        "generationConfig": {"responseModalities": ["TEXT"]},
+        "inputAudioTranscription": {
+            "languageCodes": language_codes,
+            "customVocabulary": _dish_vocabulary(),
+        },
+    }
+    expire = (datetime.now(timezone.utc) + timedelta(minutes=30)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    payload = {
+        "uses": 1,
+        "expireTime": expire,
+        "bidiGenerateContentSetup": {
+            "model": f"models/{settings.live_transcribe_model}",
+            **setup,
+        },
+    }
+    req = urllib.request.Request(
+        "https://generativelanguage.googleapis.com/v1beta/auth_tokens",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"x-goog-api-key": settings.google_api_key, "Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            minted = json.loads(resp.read().decode("utf-8"))
+    except (urllib.error.URLError, TimeoutError, ValueError) as exc:
+        raise HTTPException(
+            status_code=502,
+            detail="Could not start live transcription. Please try again or type your order.",
+        ) from exc
+    # The ephemeral token value is returned in the `name` field (auth_tokens/<hex>).
+    token = str(minted.get("name") or "")
+    if not token:
+        raise HTTPException(
+            status_code=502,
+            detail="Could not start live transcription. Please try again or type your order.",
+        )
+    return {"token": token, "model": settings.live_transcribe_model, "setup": setup}
 
 
 def _parse_suggestion_list(text: str) -> list[str] | None:

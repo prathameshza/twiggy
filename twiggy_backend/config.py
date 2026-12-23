@@ -15,6 +15,7 @@ class Settings:
     jwt_expire_hours: int
     google_api_key: str
     gemini_model: str
+    live_transcribe_model: str
     nvidia_api_key: str
     nvidia_base_url: str
     nvidia_model: str
@@ -28,6 +29,7 @@ class Settings:
         self.jwt_expire_hours = int(os.getenv("JWT_EXPIRE_HOURS", "168"))
         self.google_api_key = os.getenv("GOOGLE_API_KEY", "").strip()
         self.gemini_model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip()
+        self.live_transcribe_model = os.getenv("GEMINI_LIVE_TRANSCRIBE_MODEL", "gemini-transcribe-live-1").strip()
         self.nvidia_api_key = os.getenv("NVIDIA_API_KEY", "").strip()
         self.nvidia_base_url = os.getenv("NVIDIA_BASE_URL", "https://integrate.api.nvidia.com/v1").strip()
         self.nvidia_model = os.getenv("NVIDIA_MODEL", "nvidia/nemotron-3.5-super-vl-120b-a12b").strip()

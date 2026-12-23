@@ -79,6 +79,11 @@ export const api = {
     ),
   clearChatHistory: () => apiFetch<{ status: string }>('/api/chat/history', { method: 'DELETE' }),
   suggestions: () => apiFetch<{ suggestions: string[]; source?: string }>('/api/chat/suggestions', { method: 'POST' }),
+  liveToken: (mode: string) =>
+    apiFetch<{ token: string; model: string; setup: Record<string, unknown> }>('/api/chat/live-token', {
+      method: 'POST',
+      body: JSON.stringify({ mode }),
+    }),
 };
 
 export interface StreamHandlers {

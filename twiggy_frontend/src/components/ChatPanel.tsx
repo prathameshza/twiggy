@@ -270,7 +270,19 @@ export function ChatPanel({ user, orders, onCartUpdate, onPreview, onOrderPlaced
   const stopRequestedRef = useRef(false);
   const segmentTimerRef = useRef<number | null>(null);
   const mediaMimeRef = useRef('');
-  const voiceModeRef = useRef<'sr' | 'recorder' | 'shruti' | null>(null);
+  const voiceModeRef = useRef<'sr' | 'recorder' | 'shruti' | 'live' | null>(null);
+  const liveWsRef = useRef<WebSocket | null>(null);
+  const liveCtxRef = useRef<AudioContext | null>(null);
+  const liveNodeRef = useRef<any>(null);
+  const liveSourceRef = useRef<any>(null);
+  const liveStartResolveRef = useRef<((ok: boolean) => void) | null>(null);
+  const liveSetupDoneRef = useRef(false);
+  const liveStoppingRef = useRef(false);
+  const liveQueueRef = useRef<string[]>([]);
+  const livePendingPcmRef = useRef<Int16Array>(new Int16Array(0));
+  const liveResampleRef = useRef<{ buf: Float32Array; phase: number }>({ buf: new Float32Array(0), phase: 0 });
+  const liveInterimRef = useRef('');
+  const liveFinalWaitersRef = useRef<Array<() => void>>([]);
   const srUnavailableRef = useRef((() => {
     try { return localStorage.getItem('twiggy_sr_unavailable') === '1'; } catch { return false; }
   })());
@@ -791,7 +803,255 @@ export function ChatPanel({ user, orders, onCartUpdate, onPreview, onOrderPlaced
     await shrutiSnapshotTranscribe(true);
   };
 
+  // Gemini Transcribe Live (gemini-transcribe-live-1): low-latency streaming
+  // STT over a bidirectional WebSocket. The browser connects directly to the
+  // Live API's constrained endpoint with a short-lived ephemeral token minted
+  // by the backend; PCM16 16 kHz audio streams in 100 ms chunks, and the
+  // server returns interim hypotheses plus finalized transcript segments.
+  const cleanupLiveCapture = () => {
+    try { liveNodeRef.current?.port.postMessage('stop'); } catch { /* already stopped */ }
+    try { liveSourceRef.current?.disconnect(); } catch { /* already disconnected */ }
+    try { liveNodeRef.current?.disconnect(); } catch { /* already disconnected */ }
+    liveNodeRef.current = null;
+    liveSourceRef.current = null;
+    mediaStreamRef.current?.getTracks().forEach((t) => t.stop());
+    mediaStreamRef.current = null;
+    const ctx = liveCtxRef.current;
+    liveCtxRef.current = null;
+    if (ctx) void ctx.close().catch(() => { /* already closed */ });
+    const ws = liveWsRef.current;
+    liveWsRef.current = null;
+    try { ws?.close(); } catch { /* already closed */ }
+    liveQueueRef.current = [];
+    livePendingPcmRef.current = new Int16Array(0);
+    liveResampleRef.current = { buf: new Float32Array(0), phase: 0 };
+    liveSetupDoneRef.current = false;
+    if (liveStartResolveRef.current) {
+      const resolve = liveStartResolveRef.current;
+      liveStartResolveRef.current = null;
+      resolve(false);
+    }
+    listeningRef.current = false;
+    voiceModeRef.current = null;
+    setListening(false);
+    setVoiceStatus(null);
+  };
+
+  const liveSendChunk = (b64: string) => {
+    const ws = liveWsRef.current;
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    if (liveSetupDoneRef.current) {
+      ws.send(JSON.stringify({ realtimeInput: { audio: { data: b64, mimeType: 'audio/pcm;rate=16000' } } }));
+    } else {
+      liveQueueRef.current.push(b64);
+    }
+  };
+
+  const liveFeedPcm = (block: Float32Array, inRate: number) => {
+    const st = liveResampleRef.current;
+    const ratio = inRate / 16000;
+    const merged = new Float32Array(st.buf.length + block.length);
+    merged.set(st.buf);
+    merged.set(block, st.buf.length);
+    const out: number[] = [];
+    let phase = st.phase;
+    while (phase + 1 < merged.length) {
+      const idx = Math.floor(phase);
+      const frac = phase - idx;
+      out.push(merged[idx] * (1 - frac) + merged[idx + 1] * frac);
+      phase += ratio;
+    }
+    const consumed = Math.floor(phase);
+    st.buf = merged.slice(consumed);
+    st.phase = phase - consumed;
+    if (!out.length) return;
+    const pcm = new Int16Array(out.length);
+    for (let i = 0; i < out.length; i++) {
+      const s = Math.max(-1, Math.min(1, out[i]));
+      pcm[i] = Math.round(s * 32767);
+    }
+    const pending = new Int16Array(livePendingPcmRef.current.length + pcm.length);
+    pending.set(livePendingPcmRef.current);
+    pending.set(pcm, livePendingPcmRef.current.length);
+    let off = 0;
+    while (pending.length - off >= 1600) {
+      const chunk = pending.subarray(off, off + 1600); // 100 ms at 16 kHz
+      const bytes = new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength);
+      let bin = '';
+      for (let i = 0; i < bytes.length; i += 8192) {
+        bin += String.fromCharCode(...bytes.subarray(i, i + 8192));
+      }
+      liveSendChunk(btoa(bin));
+      off += 1600;
+    }
+    livePendingPcmRef.current = pending.slice(off);
+  };
+
+  const startLiveTranscription = async (mode: VoiceLang): Promise<boolean> => {
+    if (!(window as any).isSecureContext) return false;
+    const AC = (window as any).AudioContext || (window as any).webkitAudioContext;
+    if (!AC) return false;
+    let tok: { token: string; model: string; setup: Record<string, unknown> };
+    try {
+      tok = await api.liveToken(mode);
+    } catch {
+      return false; // offline/backend down: caller falls back to on-device engines
+    }
+    setVoiceStatus('Connecting to Gemini Live transcription…');
+    const ctx = new AC() as AudioContext;
+    liveCtxRef.current = ctx;
+    const resumed = ctx.resume().catch(() => { /* resume attempted below */ });
+    let media: MediaStream;
+    try {
+      media = await navigator.mediaDevices.getUserMedia({
+        audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      });
+    } catch (e) {
+      try { await ctx.close(); } catch { /* ignore */ }
+      liveCtxRef.current = null;
+      setVoiceStatus(null);
+      throw e; // mic permission/no-device: caller surfaces this, no fallback prompt
+    }
+    try {
+      await resumed;
+      await ctx.audioWorklet.addModule('/capture-worklet.js');
+      const node = new AudioWorkletNode(ctx, 'shruti-capture');
+      liveNodeRef.current = node;
+      node.port.onmessage = (e: MessageEvent) => { liveFeedPcm(e.data as Float32Array, ctx.sampleRate); };
+      const source = ctx.createMediaStreamSource(media);
+      liveSourceRef.current = source;
+      mediaStreamRef.current = media;
+      const mute = ctx.createGain();
+      mute.gain.value = 0;
+      source.connect(node);
+      node.connect(mute);
+      mute.connect(ctx.destination);
+    } catch {
+      cleanupLiveCapture();
+      return false;
+    }
+
+    stopRequestedRef.current = false;
+    voiceModeRef.current = 'live';
+    listeningRef.current = true;
+    setListening(true);
+    liveSetupDoneRef.current = false;
+    liveQueueRef.current = [];
+    livePendingPcmRef.current = new Int16Array(0);
+    liveResampleRef.current = { buf: new Float32Array(0), phase: 0 };
+    liveInterimRef.current = '';
+    liveStoppingRef.current = false;
+
+    const wsUrl = `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained?access_token=${encodeURIComponent(tok.token)}`;
+    const ws = new WebSocket(wsUrl);
+    ws.binaryType = 'arraybuffer'; // browser WS defaults to Blob frames; we need decodable text
+    liveWsRef.current = ws;
+    const started = new Promise<boolean>((resolve) => { liveStartResolveRef.current = resolve; });
+    const setupTimer = window.setTimeout(() => { cleanupLiveCapture(); }, 12000);
+
+    ws.onopen = () => {
+      ws.send(JSON.stringify({ setup: { model: `models/${tok.model}`, ...tok.setup } }));
+    };
+    ws.onmessage = async (ev: MessageEvent) => {
+      let raw: string;
+      if (typeof ev.data === 'string') raw = ev.data;
+      else if (ev.data instanceof ArrayBuffer) raw = new TextDecoder().decode(ev.data);
+      else if (ev.data instanceof Blob) raw = await ev.data.text();
+      else return;
+      let msg: any;
+      try { msg = JSON.parse(raw); } catch { return; }
+      if ('setupComplete' in msg) {
+        liveSetupDoneRef.current = true;
+        setVoiceStatus(null);
+        listeningRef.current = true;
+        setListening(true);
+        const queued = liveQueueRef.current;
+        liveQueueRef.current = [];
+        for (const b64 of queued) {
+          ws.send(JSON.stringify({ realtimeInput: { audio: { data: b64, mimeType: 'audio/pcm;rate=16000' } } }));
+        }
+        if (liveStartResolveRef.current) {
+          const resolve = liveStartResolveRef.current;
+          liveStartResolveRef.current = null;
+          resolve(true);
+        }
+        return;
+      }
+      const sc = msg.serverContent;
+      if (!sc) return;
+      const interim = sc.interimInputTranscription?.text as string | undefined;
+      if (interim !== undefined) {
+        const t = transliterateDevanagari(interim).trim();
+        liveInterimRef.current = t;
+        const base = baseTranscriptRef.current;
+        setInput(t ? (base ? `${base} ${t}` : t) : base);
+      }
+      const fin = sc.inputTranscription?.text as string | undefined;
+      if (fin !== undefined) {
+        liveInterimRef.current = '';
+        if (fin.trim()) appendTranscript(transliterateDevanagari(fin));
+        const waiters = liveFinalWaitersRef.current;
+        liveFinalWaitersRef.current = [];
+        waiters.forEach((fn) => fn());
+      }
+    };
+    ws.onerror = () => {
+      if (liveStartResolveRef.current) {
+        const resolve = liveStartResolveRef.current;
+        liveStartResolveRef.current = null;
+        resolve(false);
+      }
+    };
+    ws.onclose = () => {
+      if (liveStartResolveRef.current) {
+        const resolve = liveStartResolveRef.current;
+        liveStartResolveRef.current = null;
+        resolve(false);
+        return;
+      }
+      if (voiceModeRef.current === 'live' && !liveStoppingRef.current) {
+        cleanupLiveCapture();
+        setInput(baseTranscriptRef.current);
+        setVoiceError('Live transcription connection lost — the text so far is kept. Tap the mic to try again.');
+      }
+    };
+
+    const ok = await started;
+    window.clearTimeout(setupTimer);
+    if (!ok) {
+      cleanupLiveCapture();
+      return false;
+    }
+    return true;
+  };
+
+  const stopLiveTranscription = async () => {
+    liveStoppingRef.current = true;
+    const ws = liveWsRef.current;
+    const wasSetup = liveSetupDoneRef.current;
+    try {
+      if (ws && ws.readyState === WebSocket.OPEN && wasSetup) {
+        ws.send(JSON.stringify({ realtimeInput: { audioStreamEnd: true } }));
+      }
+    } catch { /* connection already gone */ }
+    if (wasSetup) {
+      await new Promise<void>((resolve) => {
+        const t = window.setTimeout(resolve, 2500);
+        liveFinalWaitersRef.current.push(() => { window.clearTimeout(t); resolve(); });
+      });
+    }
+    cleanupLiveCapture();
+    liveStoppingRef.current = false;
+    liveInterimRef.current = '';
+    setInput(baseTranscriptRef.current);
+  };
+
   const stopVoiceCapture = () => {
+    if (voiceModeRef.current === 'live') {
+      stopRequestedRef.current = true;
+      void stopLiveTranscription();
+      return;
+    }
     if (voiceModeRef.current === 'shruti') {
       stopRequestedRef.current = true;
       void stopShrutiRecording();
@@ -821,6 +1081,27 @@ export function ChatPanel({ user, orders, onCartUpdate, onPreview, onOrderPlaced
 
     const SR = (window as unknown as { SpeechRecognition?: any; webkitSpeechRecognition?: any }).SpeechRecognition
       || (window as unknown as { webkitSpeechRecognition?: any }).webkitSpeechRecognition;
+
+    // Primary for every picker mode: Gemini Transcribe Live streaming STT.
+    // Falls through to the browser/on-device engines below if it cannot start.
+    try {
+      if (await startLiveTranscription(mode)) return;
+    } catch (e: any) {
+      const name = e?.name as string | undefined;
+      if (name === 'NotAllowedError' || name === 'SecurityError' || name === 'NotFoundError' || name === 'OverconstrainedError') {
+        setVoiceError(
+          name === 'NotAllowedError' || name === 'SecurityError'
+            ? 'Microphone permission denied — allow microphone access for this site in your browser settings, then try again.'
+            : 'No microphone found — connect a mic and try again.',
+        );
+        voiceModeRef.current = null;
+        listeningRef.current = false;
+        setListening(false);
+        setVoiceStatus(null);
+        return;
+      }
+    }
+    setVoiceStatus(null);
 
     // English mode: live SpeechRecognition first (best English accuracy and
     // true word-by-word interim when its service is reachable; a network
