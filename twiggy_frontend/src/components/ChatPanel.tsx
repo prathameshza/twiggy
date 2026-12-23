@@ -243,7 +243,7 @@ export function ChatPanel({ user, orders, onCartUpdate, onPreview, onOrderPlaced
   const [liveInterim, setLiveInterim] = useState('');
   const waveLevelRef = useRef(0);
   const waveLastPushRef = useRef(0);
-  const interimSegRef = useRef(0);
+  const captionBaseRef = useRef('');
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const baseTranscriptRef = useRef('');
   const listeningRef = useRef(false);
@@ -420,6 +420,7 @@ export function ChatPanel({ user, orders, onCartUpdate, onPreview, onOrderPlaced
     waveLevelRef.current = 0;
     setWaveLevels(Array(28).fill(0.05));
     setLiveInterim('');
+    captionBaseRef.current = '';
     liveStoppingRef.current = false;
   };
 
@@ -609,14 +610,19 @@ export function ChatPanel({ user, orders, onCartUpdate, onPreview, onOrderPlaced
         liveInterimRef.current = t;
         const base = baseTranscriptRef.current;
         setInput(t ? (base ? `${base} ${t}` : t) : base);
-        setLiveInterim(t);
+        if (t) {
+          const capBase = captionBaseRef.current;
+          setLiveInterim(capBase ? `${capBase} ${t}` : t);
+        }
       }
       const fin = sc.inputTranscription?.text as string | undefined;
       if (fin !== undefined) {
         liveInterimRef.current = '';
-        interimSegRef.current++;
-        setLiveInterim('');
         if (fin.trim()) appendTranscript(transliterateDevanagari(fin));
+        // Keep the finalized words in the caption instead of clearing it back
+        // to the "Listening…" label during pauses between segments.
+        captionBaseRef.current = baseTranscriptRef.current;
+        setLiveInterim(captionBaseRef.current);
         const waiters = liveFinalWaitersRef.current;
         liveFinalWaitersRef.current = [];
         waiters.forEach((fn) => fn());
@@ -699,6 +705,7 @@ export function ChatPanel({ user, orders, onCartUpdate, onPreview, onOrderPlaced
     setVoiceError(null);
     setVoiceStatus(null);
     baseTranscriptRef.current = input.trim();
+    captionBaseRef.current = input.trim();
     try {
       const ok = await startLiveTranscription();
       if (!ok && !stopRequestedRef.current) {
@@ -897,7 +904,7 @@ export function ChatPanel({ user, orders, onCartUpdate, onPreview, onOrderPlaced
               <span className="voice-caption">
                 {liveInterim ? (
                   liveInterim.split(/\s+/).filter(Boolean).map((w, i) => (
-                    <span key={`${interimSegRef.current}:${i}`} className="forming-word" style={{ animationDelay: `${Math.min(i * 45, 270)}ms` }}>{w}</span>
+                    <span key={i} className="forming-word" style={{ animationDelay: `${Math.min(i * 45, 270)}ms` }}>{w}</span>
                   ))
                 ) : (
                   <span className="voice-caption-label">Listening… speak now in English or Hinglish, then tap the mic to stop.</span>
