@@ -282,7 +282,9 @@ export function ChatPanel({ user, orders, onCartUpdate, onPreview, onOrderPlaced
 
   useEffect(() => {
     const cap = captionRef.current;
-    if (cap) cap.scrollTop = cap.scrollHeight;
+    // Only scroll on genuine multi-line overflow; word-animation transforms
+    // inflate scrollHeight by a few px and scrolling for those clips line 1.
+    if (cap && cap.scrollHeight - cap.clientHeight > 10) cap.scrollTop = cap.scrollHeight;
   }, [liveInterim]);
   const nearBottomRef = useRef(true);
   const [showScrollBtn, setShowScrollBtn] = useState(false);
@@ -921,7 +923,7 @@ export function ChatPanel({ user, orders, onCartUpdate, onPreview, onOrderPlaced
                   return <span key={i} style={{ height: `${Math.max(4, Math.round((4 + lvl * 24) * env))}px` }} />;
                 })}
               </span>
-              <span className="voice-caption" ref={captionRef}>
+              <span className="voice-caption"><span className="voice-caption-scroll" ref={captionRef}>
                 {liveInterim ? (
                   liveInterim.split(/\s+/).filter(Boolean).map((w, i) => (
                     <span key={i} className="forming-word" style={{ animationDelay: `${Math.min(i * 45, 270)}ms` }}>{w}</span>
@@ -929,7 +931,7 @@ export function ChatPanel({ user, orders, onCartUpdate, onPreview, onOrderPlaced
                 ) : (
                   <span className="voice-caption-label">Listening… speak now in English or Hinglish, then tap the mic to stop.</span>
                 )}
-              </span>
+              </span></span>
             </>
           ))}
         </div>
