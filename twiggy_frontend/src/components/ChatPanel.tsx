@@ -171,7 +171,9 @@ export function ChatPanel({ user, orders, onCartUpdate, onPreview, onOrderPlaced
   const segmentTimerRef = useRef<number | null>(null);
   const mediaMimeRef = useRef('');
   const voiceModeRef = useRef<'sr' | 'recorder' | 'shruti' | null>(null);
-  const srUnavailableRef = useRef(false);
+  const srUnavailableRef = useRef((() => {
+    try { return localStorage.getItem('twiggy_sr_unavailable') === '1'; } catch { return false; }
+  })());
   const segmentSeqRef = useRef(0);
   const nextAppendSeqRef = useRef(0);
   const segmentResultsRef = useRef(new Map<number, string>());
@@ -264,8 +266,16 @@ export function ChatPanel({ user, orders, onCartUpdate, onPreview, onOrderPlaced
   }, []);
 
   const appendTranscript = (text: string) => {
-    const clean = text.trim();
-    if (!clean || /^\d{1,2}:\d{2}(:\d{2})?$/.test(clean)) return;
+    const cleanRaw = text.trim();
+    if (!cleanRaw || /^\d{1,2}:\d{2}(:\d{2})?$/.test(cleanRaw)) return;
+    // Strip timecode artifacts some engines embed in transcripts
+    // (e.g. "00:00:546 - 00:02:186") before dedupe/append.
+    const clean = cleanRaw
+      .replace(/\b\d{1,2}:\d{2}:\d{2,3}(?:[.,]\d+)?\s*(?:-|–|to)\s*\d{1,2}:\d{2}:\d{2,3}(?:[.,]\d+)?/g, ' ')
+      .replace(/\b\d{1,2}:\d{2}:\d{2,3}(?:[.,]\d+)?(?![\d:])/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!clean) return;
     // Drop the longest prefix of the new text that already appears contiguously
     // in the recent transcript. This stops duplication when a segment (or an
     // SR->fallback handover, or a restarted SR session) re-transcribes words
@@ -422,23 +432,44 @@ export function ChatPanel({ user, orders, onCartUpdate, onPreview, onOrderPlaced
       // Chrome's speech service unreachable (blocked/offline/Brave): seamlessly
       // fall back to live chunked MediaRecorder transcription — still word-by-word
       // as each 2s segment completes, without the user tapping again.
-      if ((code === 'network' || code === 'service-not-allowed') && !stopRequestedRef.current) {
+      if (code === 'network' || code === 'service-not-allowed') {
+        // Always remember this browser's SR service is unreachable so later
+        // taps skip it — even if the user already tapped stop (the error can
+        // arrive after stopVoiceCapture set stopRequestedRef).
         srUnavailableRef.current = true;
-        voiceModeRef.current = 'recorder'; // set synchronously so SR onend (same tick) cannot restart SR
-        void startRecording().catch((e: any) => {
+        try { localStorage.setItem('twiggy_sr_unavailable', '1'); } catch { /* storage unavailable */ }
+      }
+      if ((code === 'network' || code === 'service-not-allowed') && !stopRequestedRef.current) {
+        voiceModeRef.current = 'shruti'; // set synchronously so SR onend (same tick) cannot restart SR
+        const micError = (e: any) => {
           const name = e?.name as string | undefined;
           setVoiceError(
             name === 'NotAllowedError' || name === 'SecurityError'
               ? 'Microphone permission denied — allow microphone access for this site in your browser settings, then try again.'
-              : 'Could not start the microphone — please try again.',
+              : name === 'NotFoundError' || name === 'OverconstrainedError'
+                ? 'No microphone found — connect a mic and try again.'
+                : 'Could not start the microphone — please try again.',
           );
           voiceModeRef.current = null;
           listeningRef.current = false;
           setListening(false);
-        });
+        };
+        void (async () => {
+          try {
+            if (await startShrutiRecording(voiceLangRef.current)) return;
+          } catch (e: any) {
+            micError(e);
+            return;
+          }
+          try {
+            await startRecording();
+          } catch (e: any) {
+            micError(e);
+          }
+        })();
         return;
       }
-      if (code && code !== 'aborted') {
+      if (code && code !== 'aborted' && !stopRequestedRef.current) {
         setVoiceError(
           code === 'not-allowed'
             ? 'Microphone permission denied — allow microphone access for this site in your browser settings, then try again.'

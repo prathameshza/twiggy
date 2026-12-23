@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 import time
 from typing import Any, Iterator
 
@@ -42,7 +43,7 @@ def reset_history(
 
 
 @router.post("/transcribe")
-async def transcribe_audio(
+def transcribe_audio(
     file: UploadFile = File(...),
     context: str = Form(default=""),
     user: dict[str, Any] = Depends(get_current_user),
@@ -57,7 +58,7 @@ async def transcribe_audio(
     if not settings.google_api_key:
         raise HTTPException(status_code=503, detail="Speech transcription is not configured on the server.")
 
-    data = await file.read()
+    data = file.file.read()
     if not data:
         raise HTTPException(status_code=422, detail="Empty audio recording — tap the mic and try again.")
     if len(data) > 4_000_000:
@@ -70,7 +71,8 @@ async def transcribe_audio(
     client = genai.Client(api_key=settings.google_api_key)
     prompt = (
         "Transcribe only this audio fragment exactly as spoken in English or Hinglish. "
-        "Return only the transcription text with no extra commentary, and an empty string if there is no speech. "
+        "Return only the transcription text with no extra commentary, no timestamps or timecodes, "
+        "and an empty string if there is no speech. "
         "Never repeat words from the previous transcript context. "
         + (f"Previous transcript context for continuity only: {context[-300:]}" if context.strip() else "")
     )
@@ -107,6 +109,11 @@ async def transcribe_audio(
             detail=f"Transcription failed ({type(last_exc).__name__ if last_exc else 'UnknownError'}). Please try again or type your order.",
         )
     text = (resp.text or "").strip()
+    # Gemini audio sometimes embeds timecodes (e.g. "00:00:546 - 00:02:186")
+    # inside the transcript — strip them before returning.
+    text = re.sub(r"\b\d{1,2}:\d{2}:\d{2,3}(?:[.,]\d+)?\s*(?:-|–|to)\s*\d{1,2}:\d{2}:\d{2,3}(?:[.,]\d+)?", " ", text)
+    text = re.sub(r"\b\d{1,2}:\d{2}:\d{2,3}(?:[.,]\d+)?(?![\d:])", " ", text)
+    text = re.sub(r"\s+", " ", text).strip()
     # Gemini sometimes answers tone/silence with a bare timestamp like "00:00".
     if text and all(ch.isdigit() or ch in ":.- " for ch in text):
         text = ""
