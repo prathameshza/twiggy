@@ -313,8 +313,7 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); box-sha
   border-top: 1px solid var(--border);
   background: var(--surface);
 }
-.chat-input-bar textarea { flex: 1; resize: none; overflow-y: auto; max-height: 120px; line-height: 1.45; scrollbar-width: none; -ms-overflow-style: none; }
-.chat-input-bar textarea::-webkit-scrollbar { display: none; }
+.chat-input-bar input { flex: 1; min-width: 0; }
 
 .voice-status {
   padding: 8px 20px 0; font-size: 12px; color: #b42318;

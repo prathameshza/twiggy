@@ -264,19 +264,14 @@ export function ChatPanel({ user, orders, onCartUpdate, onPreview, onOrderPlaced
   const liveFinalWaitersRef = useRef<Array<() => void>>([]);
   const endRef = useRef<HTMLDivElement>(null);
   const messagesRef = useRef<HTMLDivElement>(null);
-  const chatInputRef = useRef<HTMLTextAreaElement | null>(null);
+  const chatInputRef = useRef<HTMLInputElement | null>(null);
   const captionRef = useRef<HTMLSpanElement | null>(null);
 
-  const growChatInput = (el: HTMLTextAreaElement | null) => {
-    if (!el) return;
-    el.style.height = 'auto';
-    el.style.height = `${Math.min(el.scrollHeight, 120)}px`;
-  };
-
+  // Keep the latest dictated words visible at the right end of the
+  // single-line input (older text scrolls left out of view).
   useEffect(() => {
-    growChatInput(chatInputRef.current);
     if (listening && chatInputRef.current) {
-      chatInputRef.current.scrollTop = chatInputRef.current.scrollHeight;
+      chatInputRef.current.scrollLeft = chatInputRef.current.scrollWidth;
     }
   }, [input, listening]);
 
@@ -944,12 +939,11 @@ export function ChatPanel({ user, orders, onCartUpdate, onPreview, onOrderPlaced
         <button className="btn-ghost" title="Speak replies" onClick={() => setSpeakReplies((v) => !v)}>
           {speakReplies ? <Volume2 size={16} color="#ff6b2c" /> : <VolumeX size={16} />}
         </button>
-        <textarea
+        <input
           ref={chatInputRef}
-          rows={1}
           value={input}
-          onChange={(e) => { setInput(e.target.value); growChatInput(e.currentTarget); }}
-          onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage(); } }}
+          onChange={(e) => setInput(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Enter') sendMessage(); }}
           placeholder="Ask Genie in English or Hinglish..."
           aria-label="Ask Genie in English or Hinglish"
           disabled={sending}
