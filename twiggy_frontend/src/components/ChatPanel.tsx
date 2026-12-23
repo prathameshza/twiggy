@@ -266,6 +266,9 @@ export function ChatPanel({ user, orders, onCartUpdate, onPreview, onOrderPlaced
   const nearBottomRef = useRef(true);
   const [showScrollBtn, setShowScrollBtn] = useState(false);
 
+  // Warm the Live token cache so the first mic tap connects instantly.
+  useEffect(() => { prefetchLiveToken(); }, []);
+
   useEffect(() => {
     api.getChatHistory()
       .then((res) => {
@@ -420,12 +423,14 @@ export function ChatPanel({ user, orders, onCartUpdate, onPreview, onOrderPlaced
 
   const liveSendChunk = (b64: string) => {
     const ws = liveWsRef.current;
-    if (!ws || ws.readyState !== WebSocket.OPEN) return;
-    if (liveSetupDoneRef.current) {
+    if (liveSetupDoneRef.current && ws && ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify({ realtimeInput: { audio: { data: b64, mimeType: 'audio/pcm;rate=16000' } } }));
-    } else {
-      liveQueueRef.current.push(b64);
+      return;
     }
+    // Not connected yet (token/connect in flight): buffer so speech from the
+    // first tap is not lost; flushed wholesale on setupComplete.
+    liveQueueRef.current.push(b64);
+    if (liveQueueRef.current.length > 900) liveQueueRef.current.shift();
   };
 
   const liveFeedPcm = (block: Float32Array, inRate: number) => {
@@ -479,17 +484,29 @@ export function ChatPanel({ user, orders, onCartUpdate, onPreview, onOrderPlaced
     livePendingPcmRef.current = pending.slice(off);
   };
 
+  // Ephemeral Live tokens are single-use but valid ~30 min: cache one in the
+  // background (mount/hover prefetch) so a mic tap connects instantly.
+  const liveTokenCacheRef = useRef<{ promise: Promise<{ token: string; model: string; setup: Record<string, unknown> }> | null; expiresAt: number }>({ promise: null, expiresAt: 0 });
+  const getLiveToken = () => {
+    const c = liveTokenCacheRef.current;
+    if (c.promise && Date.now() < c.expiresAt) return c.promise;
+    const p = api.liveToken().then((t) => { c.expiresAt = Date.now() + 25 * 60 * 1000; return t; }).catch((e) => { c.promise = null; c.expiresAt = 0; throw e; });
+    c.promise = p;
+    return p;
+  };
+  const prefetchLiveToken = () => { void getLiveToken().catch(() => { /* minted on demand at tap time */ }); };
+
   const startLiveTranscription = async (): Promise<boolean> => {
     if (!(window as any).isSecureContext) return false;
     const AC = (window as any).AudioContext || (window as any).webkitAudioContext;
     if (!AC) return false;
-    let tok: { token: string; model: string; setup: Record<string, unknown> };
-    try {
-      tok = await api.liveToken();
-    } catch {
-      return false; // offline/backend down: caller falls back to on-device engines
-    }
+    // Optimistic UI: listening state (wave row + mic highlight) shows instantly
+    // while token mint, mic open and WS setup run in parallel in the background.
     setVoiceStatus('Connecting to Gemini Live transcription…');
+    listeningRef.current = true;
+    setListening(true);
+    const tokenPromise = getLiveToken();
+    tokenPromise.catch(() => { /* handled on await below */ });
     const ctx = new AC() as AudioContext;
     liveCtxRef.current = ctx;
     const resumed = ctx.resume().catch(() => { /* resume attempted below */ });
@@ -499,13 +516,13 @@ export function ChatPanel({ user, orders, onCartUpdate, onPreview, onOrderPlaced
         audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
       });
     } catch (e) {
-      try { await ctx.close(); } catch { /* ignore */ }
-      liveCtxRef.current = null;
-      setVoiceStatus(null);
+      cleanupLiveCapture();
       throw e; // mic permission/no-device: caller surfaces this, no fallback prompt
     }
+    if (stopRequestedRef.current) { cleanupLiveCapture(); return false; }
     try {
       await resumed;
+      if (stopRequestedRef.current) { cleanupLiveCapture(); return false; }
       await ctx.audioWorklet.addModule('/capture-worklet.js');
       const node = new AudioWorkletNode(ctx, 'mic-capture');
       liveNodeRef.current = node;
@@ -523,7 +540,7 @@ export function ChatPanel({ user, orders, onCartUpdate, onPreview, onOrderPlaced
       return false;
     }
 
-    stopRequestedRef.current = false;
+    if (stopRequestedRef.current) { cleanupLiveCapture(); return false; }
     voiceModeRef.current = 'live';
     listeningRef.current = true;
     setListening(true);
@@ -533,6 +550,18 @@ export function ChatPanel({ user, orders, onCartUpdate, onPreview, onOrderPlaced
     liveResampleRef.current = { buf: new Float32Array(0), phase: 0 };
     liveInterimRef.current = '';
     liveStoppingRef.current = false;
+
+    let tok: { token: string; model: string; setup: Record<string, unknown> };
+    try {
+      tok = await tokenPromise;
+    } catch {
+      cleanupLiveCapture();
+      return false;
+    }
+    if (stopRequestedRef.current) { cleanupLiveCapture(); return false; }
+    // Token is single-use: clear the cache; the next one is minted in the
+    // background once this session is established (setupComplete below).
+    liveTokenCacheRef.current = { promise: null, expiresAt: 0 };
 
     const wsUrl = `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained?access_token=${encodeURIComponent(tok.token)}`;
     const ws = new WebSocket(wsUrl);
@@ -567,6 +596,7 @@ export function ChatPanel({ user, orders, onCartUpdate, onPreview, onOrderPlaced
           liveStartResolveRef.current = null;
           resolve(true);
         }
+        prefetchLiveToken(); // mint the next single-use token in the background
         return;
       }
       const sc = msg.serverContent;
@@ -656,6 +686,7 @@ export function ChatPanel({ user, orders, onCartUpdate, onPreview, onOrderPlaced
     if (listening) { stopVoiceCapture(); return; }
     if (voiceStartingRef.current) return;
     voiceStartingRef.current = true;
+    stopRequestedRef.current = false;
     setVoiceError(null);
     setVoiceStatus(null);
     baseTranscriptRef.current = input.trim();
@@ -867,7 +898,7 @@ export function ChatPanel({ user, orders, onCartUpdate, onPreview, onOrderPlaced
       )}
 
       <div className="chat-input-bar">
-        <button className={`btn-ghost${listening ? ' mic-active' : ''}`} title={listening ? 'Stop listening' : 'Voice input'} aria-pressed={listening} style={listening ? { transform: `scale(${1 + (waveLevels[waveLevels.length - 1] ?? 0) * 0.08})` } : undefined} onClick={() => void toggleVoiceInput()}>
+        <button className={`btn-ghost${listening ? ' mic-active' : ''}`} title={listening ? 'Stop listening' : 'Voice input'} aria-pressed={listening} onMouseEnter={() => prefetchLiveToken()} onFocus={() => prefetchLiveToken()} style={listening ? { transform: `scale(${1 + (waveLevels[waveLevels.length - 1] ?? 0) * 0.08})` } : undefined} onClick={() => void toggleVoiceInput()}>
           {listening ? <MicOff size={16} color="#ef4444" /> : <Mic size={16} />}
         </button>
         <button className="btn-ghost" title="Speak replies" onClick={() => setSpeakReplies((v) => !v)}>
