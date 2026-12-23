@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
-  AlertTriangle, BookOpen, Bot, ChevronDown, ClipboardCheck, Eye, Mic, MicOff, PackageCheck,
+  AlertTriangle, BookOpen, Bot, ChevronDown, ClipboardCheck, Eye, LoaderCircle, Mic, MicOff, PackageCheck,
   Search, Send, ShoppingCart, Trash2, Truck, UtensilsCrossed, Volume2, VolumeX, Wrench, XCircle,
 } from 'lucide-react';
 import { api, getToken, streamChat } from '../api/client';
@@ -707,9 +707,24 @@ export function ChatPanel({ onCartUpdate, onPreview, onOrderPlaced }: Props) {
     setSending(false);
   };
 
+  const [clearing, setClearing] = useState(false);
+
   const clearHistory = async () => {
-    await api.clearChatHistory();
-    setMessages([]);
+    if (clearing) return;
+    const prev = messages;
+    setMessages([]); // optimistic: clear instantly, reconcile with server below
+    setShowScrollBtn(false);
+    nearBottomRef.current = true;
+    setVoiceError(null);
+    setClearing(true);
+    try {
+      await api.clearChatHistory();
+    } catch {
+      setMessages(prev);
+      setVoiceError('Could not clear chat history — please try again.');
+    } finally {
+      setClearing(false);
+    }
   };
 
   return (
@@ -806,8 +821,8 @@ export function ChatPanel({ onCartUpdate, onPreview, onOrderPlaced }: Props) {
         <button className="btn-primary" onClick={() => sendMessage()} disabled={sending || !input.trim()}>
           <Send size={16} />
         </button>
-        <button className="btn-ghost" title="Clear chat" onClick={clearHistory} disabled={sending}>
-          <Trash2 size={16} />
+        <button className="btn-ghost" title="Clear chat" onClick={clearHistory} disabled={sending || clearing}>
+          {clearing ? <LoaderCircle size={16} className="spin" /> : <Trash2 size={16} />}
         </button>
       </div>
     </div>

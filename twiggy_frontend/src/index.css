@@ -326,6 +326,8 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); box-sha
   70% { box-shadow: 0 0 0 8px rgba(239, 68, 68, 0); }
   100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0); }
 }
+@keyframes spin { to { transform: rotate(360deg); } }
+.spin { animation: spin 0.9s linear infinite; }
 
 /* Right Panel (Cart + Orders) */
 .side-panel {
