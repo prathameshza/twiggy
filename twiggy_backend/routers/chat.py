@@ -9,7 +9,9 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from twiggy_backend.agent.genie import clear_chat_history, load_chat_history, run_genie_turn
+from twiggy_backend.agent.prompts import _ist_meal_context
 from twiggy_backend.config import get_settings
+from twiggy_backend.services import commerce_service
 from twiggy_backend.services.auth_service import get_current_user
 
 router = APIRouter(prefix="/api/chat", tags=["chat"])
@@ -108,6 +110,134 @@ async def transcribe_audio(
     if text and all(ch.isdigit() or ch in ":.- " for ch in text):
         text = ""
     return {"text": text}
+
+
+def _parse_suggestion_list(text: str) -> list[str] | None:
+    import re
+
+    m = re.search(r"\[.*\]", text or "", re.DOTALL)
+    if not m:
+        return None
+    try:
+        data = json.loads(m.group(0))
+    except Exception:
+        return None
+    if not isinstance(data, list):
+        return None
+    out: list[str] = []
+    for item in data:
+        if isinstance(item, str):
+            s = item.strip().strip('"')
+            if 8 <= len(s) <= 90 and s not in out:
+                out.append(s)
+    return out[:3] if len(out) >= 2 else None
+
+
+def _fallback_suggestions(
+    user: dict[str, Any],
+    usuals: list[dict[str, Any]],
+    top: list[dict[str, Any]],
+) -> list[str]:
+    city = user.get("city") or "your city"
+    diet = str(user.get("diet") or "nonveg").lower()
+    diet_word = {"veg": "veg ", "jain": "Jain ", "eggetarian": "eggetarian "}.get(diet, "")
+    cap = max(50, int(user.get("default_budget") or 500) - 29)
+    meal = _ist_meal_context().split("(")[-1].rstrip(")")
+    pool: list[str] = []
+    if usuals:
+        pool.append(f"Order my usual from {usuals[0]['restaurant_name']}")
+    pool.append(f"Something {meal} under ₹{cap} in {city}")
+    if top:
+        pool.append(f"Show me dishes from {top[0]['name']}")
+    pool.append(f"Something spicy {diet_word}under ₹{cap} in 30 min".replace("  ", " "))
+    pool.append(f"Top-rated restaurants in {city}")
+    pool.append("Kuch light lunch suggest karo")
+    out: list[str] = []
+    for s in pool:
+        if s not in out:
+            out.append(s)
+    return out[:3]
+
+
+@router.post("/suggestions")
+def chat_suggestions(user: dict[str, Any] = Depends(get_current_user)) -> dict[str, Any]:
+    """Dynamic starter prompts grounded in the user's profile/usuals/top-rated.
+
+    Tries Gemini, then NVIDIA NIM, then deterministic templates — the UI
+    never depends on one provider being up (or under quota).
+    """
+    usuals: list[dict[str, Any]] = []
+    top: list[dict[str, Any]] = []
+    try:
+        usuals = commerce_service.get_user_usuals(user, limit=3)
+    except Exception:
+        pass
+    try:
+        top = commerce_service.search_restaurants(user, limit=5, open_only=True).get("restaurants", [])
+    except Exception:
+        pass
+
+    fallback = _fallback_suggestions(user, usuals, top)
+    settings = get_settings()
+    usuals_text = "; ".join(f"{u['restaurant_name']} ({u['order_count']} orders)" for u in usuals) or "none yet"
+    top_text = "; ".join(f"{r['name']} ({r['cuisine']}, {r['rating']})" for r in top) or "none"
+    prompt = (
+        f"User profile: city={user.get('city')}, diet={user.get('diet')}, "
+        f"allergens={', '.join(user.get('allergens') or []) or 'none'}, budget=Rs{user.get('default_budget')}. "
+        f"Current time: {_ist_meal_context()}. Past usuals: {usuals_text}. "
+        f"Top-rated nearby restaurants: {top_text}. "
+        "Return ONLY a JSON array of exactly 3 short food-ordering prompts this user might tap, "
+        "e.g. \"Order something spicy veg under Rs300 in 30 min\". Match their diet, allergens, budget and city; "
+        "vary the three; one may be Hinglish. No extra text."
+    )
+
+    def merged(parsed: list[str] | None) -> list[str]:
+        out: list[str] = []
+        for s in (parsed or []) + fallback:
+            if s not in out:
+                out.append(s)
+        return out[:3]
+
+    if settings.google_api_key:
+        try:
+            from google import genai
+            from google.genai import types
+
+            client = genai.Client(api_key=settings.google_api_key)
+            resp = client.models.generate_content(
+                model=settings.gemini_model,
+                contents=[types.Content(role="user", parts=[types.Part.from_text(text=prompt)])],
+                config=types.GenerateContentConfig(
+                    system_instruction="You generate short food-ordering starter prompts as a JSON array.",
+                    temperature=0.8,
+                ),
+            )
+            parsed = _parse_suggestion_list(resp.text or "")
+            if parsed:
+                return {"suggestions": merged(parsed), "source": "gemini"}
+        except Exception:
+            pass
+
+    if settings.nvidia_api_key:
+        try:
+            from openai import OpenAI
+
+            client = OpenAI(base_url=settings.nvidia_base_url, api_key=settings.nvidia_api_key)
+            resp = client.chat.completions.create(
+                model=settings.nvidia_model,
+                messages=[
+                    {"role": "system", "content": "You generate short food-ordering starter prompts as a JSON array."},
+                    {"role": "user", "content": prompt},
+                ],
+                temperature=0.8,
+            )
+            parsed = _parse_suggestion_list(resp.choices[0].message.content or "")
+            if parsed:
+                return {"suggestions": merged(parsed), "source": "nvidia"}
+        except Exception:
+            pass
+
+    return {"suggestions": fallback, "source": "fallback"}
 
 
 @router.post("")

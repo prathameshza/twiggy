@@ -78,6 +78,7 @@ export const api = {
       '/api/chat/history'
     ),
   clearChatHistory: () => apiFetch<{ status: string }>('/api/chat/history', { method: 'DELETE' }),
+  suggestions: () => apiFetch<{ suggestions: string[]; source?: string }>('/api/chat/suggestions', { method: 'POST' }),
 };
 
 export interface StreamHandlers {

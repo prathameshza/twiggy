@@ -103,6 +103,7 @@ export function App() {
 
       <main className="workspace">
         <ChatPanel
+          user={user}
           onCartUpdate={(c) => setCart(c)}
           onPreview={(p) => setPreview(p)}
           onOrderPlaced={upsertOrder}

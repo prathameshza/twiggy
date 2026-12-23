@@ -300,6 +300,7 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); box-sha
   border-radius: 999px;
 }
 .chip:hover { color: var(--text); border-color: var(--accent); transform: translateY(-1px); }
+.chip-refresh { margin-left: auto; display: inline-flex; align-items: center; justify-content: center; width: 30px; padding: 6px 0; }
 
 .chat-input-bar {
   display: flex;

@@ -1,22 +1,38 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   AlertTriangle, BookOpen, Bot, ChevronDown, ClipboardCheck, Eye, LoaderCircle, Mic, MicOff, PackageCheck,
-  Search, Send, ShoppingCart, Trash2, Truck, UtensilsCrossed, Volume2, VolumeX, Wrench, XCircle,
+  RefreshCw, Search, Send, ShoppingCart, Trash2, Truck, UtensilsCrossed, Volume2, VolumeX, Wrench, XCircle,
 } from 'lucide-react';
 import { api, getToken, streamChat } from '../api/client';
-import type { CartState, ChatMessage, Order, OrderPreview, ToolTraceEntry } from '../types';
+import type { CartState, ChatMessage, Order, OrderPreview, ToolTraceEntry, UserProfile } from '../types';
 
 interface Props {
+  user?: UserProfile | null;
   onCartUpdate: (c: CartState) => void;
   onPreview: (p: OrderPreview) => void;
   onOrderPlaced: (o: Order) => void;
 }
 
-const SUGGESTIONS = [
-  'Order something spicy veg under ₹300 in 30 min',
-  'Kuch light Jain lunch suggest karo',
-  'Show top-rated South Indian restaurants',
-];
+function buildTemplateSuggestions(user?: UserProfile | null): string[] {
+  const city = user?.city || 'your city';
+  const diet = user?.diet || 'nonveg';
+  const dietWord = diet === 'jain' ? 'Jain ' : diet === 'veg' ? 'veg ' : diet === 'eggetarian' ? 'eggetarian ' : '';
+  const cap = Math.max(50, (user?.default_budget || 500) - 29);
+  const istHour = new Date(Date.now() + 5.5 * 60 * 60 * 1000).getUTCHours();
+  const meal = istHour >= 5 && istHour < 11 ? 'breakfast'
+    : istHour >= 11 && istHour < 16 ? 'lunch'
+    : istHour >= 16 && istHour < 19 ? 'evening snacks'
+    : istHour >= 19 && istHour < 23 ? 'dinner' : 'late-night food';
+  const pool = [
+    `Order something spicy ${dietWord}under ₹${cap} in 30 min`,
+    `${meal[0].toUpperCase()}${meal.slice(1)} under ₹${cap} in ${city}`,
+    `Show top-rated restaurants in ${city}`,
+    `Kuch light ${dietWord}lunch suggest karo`,
+    `Something ${dietWord}tasty under ₹${cap} near ${city}`,
+    `Best ${meal} options in ${city}`,
+  ];
+  return [...pool].sort(() => Math.random() - 0.5).slice(0, 3);
+}
 
 const TOOL_META: Record<string, { label: string; Icon: any }> = {
   search_restaurants: { label: 'Searched restaurants', Icon: Search },
@@ -102,11 +118,13 @@ function renderRichText(text: string): ReactNode {
   return blocks;
 }
 
-export function ChatPanel({ onCartUpdate, onPreview, onOrderPlaced }: Props) {
+export function ChatPanel({ user, onCartUpdate, onPreview, onOrderPlaced }: Props) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
   const [activeTool, setActiveTool] = useState<string | null>(null);
+  const [suggestions, setSuggestions] = useState<string[]>(() => buildTemplateSuggestions(user));
+  const [suggestionsLoading, setSuggestionsLoading] = useState(false);
   const [listening, setListening] = useState(false);
   const [speakReplies, setSpeakReplies] = useState(false);
   const [voiceError, setVoiceError] = useState<string | null>(null);
@@ -157,6 +175,20 @@ export function ChatPanel({ onCartUpdate, onPreview, onOrderPlaced }: Props) {
       })
       .catch(() => {});
   }, []);
+
+  const loadSuggestions = useCallback(async () => {
+    setSuggestionsLoading(true);
+    try {
+      const res = await api.suggestions();
+      if (res.suggestions?.length) setSuggestions(res.suggestions.slice(0, 3));
+    } catch {
+      setSuggestions(buildTemplateSuggestions(user));
+    } finally {
+      setSuggestionsLoading(false);
+    }
+  }, [user]);
+
+  useEffect(() => { void loadSuggestions(); }, [loadSuggestions]);
 
   useEffect(() => {
     // Only follow the tail when the user is already near the bottom.
@@ -797,9 +829,12 @@ export function ChatPanel({ onCartUpdate, onPreview, onOrderPlaced }: Props) {
 
       {messages.length < 2 && (
         <div className="quick-chips">
-          {SUGGESTIONS.map((s) => (
+          {suggestions.map((s) => (
             <button key={s} className="chip" onClick={() => sendMessage(s)}>{s}</button>
           ))}
+          <button type="button" className="chip chip-refresh" title="New suggestions" aria-label="New suggestions" onClick={() => void loadSuggestions()} disabled={suggestionsLoading}>
+            <RefreshCw size={13} className={suggestionsLoading ? 'spin' : undefined} />
+          </button>
         </div>
       )}
 
