@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 from twiggy_backend.agent.genie import clear_chat_history, load_chat_history, run_genie_turn
 from twiggy_backend.agent.prompts import _ist_meal_context
 from twiggy_backend.config import get_settings
+from twiggy_backend.db import get_conn
 from twiggy_backend.services import commerce_service
 from twiggy_backend.services.auth_service import get_current_user
 
@@ -137,6 +138,7 @@ def _fallback_suggestions(
     user: dict[str, Any],
     usuals: list[dict[str, Any]],
     top: list[dict[str, Any]],
+    recent_user_texts: list[str] | None = None,
 ) -> list[str]:
     city = user.get("city") or "your city"
     diet = str(user.get("diet") or "nonveg").lower()
@@ -146,6 +148,12 @@ def _fallback_suggestions(
     pool: list[str] = []
     if usuals:
         pool.append(f"Order my usual from {usuals[0]['restaurant_name']}")
+    # Follow-ups grounded in what the user actually discussed recently.
+    joined_recent = " ".join(recent_user_texts or []).lower()
+    for kw in ("biryani", "paneer", "dosa", "chinese", "noodles", "sweet", "dessert", "momos", "pizza", "burger"):
+        if kw in joined_recent:
+            pool.append(f"More {kw} options under ₹{cap} in {city}")
+            break
     pool.append(f"Something {meal} under ₹{cap} in {city}")
     if top:
         pool.append(f"Show me dishes from {top[0]['name']}")
@@ -177,7 +185,31 @@ def chat_suggestions(user: dict[str, Any] = Depends(get_current_user)) -> dict[s
     except Exception:
         pass
 
-    fallback = _fallback_suggestions(user, usuals, top)
+    # Recent conversation (all sessions, newest last) from chat_messages —
+    # the same persisted history the Genie agent itself reads.
+    conversation_text = "none yet"
+    recent_user_texts: list[str] = []
+    try:
+        with get_conn() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT role, content FROM chat_messages
+                    WHERE user_id = %s
+                    ORDER BY created_at DESC LIMIT 24
+                    """,
+                    (user["id"],),
+                )
+                conv_rows = cur.fetchall()
+        conv_rows.reverse()
+        recent_user_texts = [r["content"] for r in conv_rows if r.get("role") == "user" and r.get("content")]
+        lines = [f"{r['role']}: {str(r.get('content') or '')[:160]}" for r in conv_rows if r.get("content")]
+        if lines:
+            conversation_text = "\n".join(lines[-10:])
+    except Exception:
+        pass
+
+    fallback = _fallback_suggestions(user, usuals, top, recent_user_texts)
     settings = get_settings()
     usuals_text = "; ".join(f"{u['restaurant_name']} ({u['order_count']} orders)" for u in usuals) or "none yet"
     top_text = "; ".join(f"{r['name']} ({r['cuisine']}, {r['rating']})" for r in top) or "none"
@@ -186,9 +218,12 @@ def chat_suggestions(user: dict[str, Any] = Depends(get_current_user)) -> dict[s
         f"allergens={', '.join(user.get('allergens') or []) or 'none'}, budget=Rs{user.get('default_budget')}. "
         f"Current time: {_ist_meal_context()}. Past usuals: {usuals_text}. "
         f"Top-rated nearby restaurants: {top_text}. "
+        f"Recent conversation with this user (oldest first):\n{conversation_text}. "
         "Return ONLY a JSON array of exactly 3 short food-ordering prompts this user might tap, "
         "e.g. \"Order something spicy veg under Rs300 in 30 min\". Match their diet, allergens, budget and city; "
-        "vary the three; one may be Hinglish. No extra text."
+        "vary the three; one may be Hinglish. Build at least one suggestion on their past orders or recent "
+        "conversation where relevant (reorder a usual, follow up a cuisine or dish already discussed). "
+        "No extra text."
     )
 
     def merged(parsed: list[str] | None) -> list[str]:

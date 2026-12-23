@@ -8,12 +8,13 @@ import type { CartState, ChatMessage, Order, OrderPreview, ToolTraceEntry, UserP
 
 interface Props {
   user?: UserProfile | null;
+  orders?: Order[];
   onCartUpdate: (c: CartState) => void;
   onPreview: (p: OrderPreview) => void;
   onOrderPlaced: (o: Order) => void;
 }
 
-function buildTemplateSuggestions(user?: UserProfile | null): string[] {
+function buildTemplateSuggestions(user?: UserProfile | null, orders?: Order[] | null): string[] {
   const city = user?.city || 'your city';
   const diet = user?.diet || 'nonveg';
   const dietWord = diet === 'jain' ? 'Jain ' : diet === 'veg' ? 'veg ' : diet === 'eggetarian' ? 'eggetarian ' : '';
@@ -31,7 +32,14 @@ function buildTemplateSuggestions(user?: UserProfile | null): string[] {
     `Something ${dietWord}tasty under ₹${cap} near ${city}`,
     `Best ${meal} options in ${city}`,
   ];
-  return [...pool].sort(() => Math.random() - 0.5).slice(0, 3);
+  const picks: string[] = [];
+  const lastOrder = (orders || []).find((o) => o.status !== 'CANCELLED');
+  if (lastOrder) picks.push(`Order again from ${lastOrder.restaurant_name}`);
+  for (const s of [...pool].sort(() => Math.random() - 0.5)) {
+    if (picks.length >= 3) break;
+    if (!picks.includes(s)) picks.push(s);
+  }
+  return picks;
 }
 
 const TOOL_META: Record<string, { label: string; Icon: any }> = {
@@ -118,13 +126,14 @@ function renderRichText(text: string): ReactNode {
   return blocks;
 }
 
-export function ChatPanel({ user, onCartUpdate, onPreview, onOrderPlaced }: Props) {
+export function ChatPanel({ user, orders, onCartUpdate, onPreview, onOrderPlaced }: Props) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
   const [activeTool, setActiveTool] = useState<string | null>(null);
-  const [suggestions, setSuggestions] = useState<string[]>(() => buildTemplateSuggestions(user));
+  const [suggestions, setSuggestions] = useState<string[]>(() => buildTemplateSuggestions(user, orders));
   const [suggestionsLoading, setSuggestionsLoading] = useState(false);
+  const llmSuggestionsLoadedRef = useRef(false);
   const [listening, setListening] = useState(false);
   const [speakReplies, setSpeakReplies] = useState(false);
   const [voiceError, setVoiceError] = useState<string | null>(null);
@@ -180,15 +189,26 @@ export function ChatPanel({ user, onCartUpdate, onPreview, onOrderPlaced }: Prop
     setSuggestionsLoading(true);
     try {
       const res = await api.suggestions();
-      if (res.suggestions?.length) setSuggestions(res.suggestions.slice(0, 3));
+      if (res.suggestions?.length) {
+        llmSuggestionsLoadedRef.current = true;
+        setSuggestions(res.suggestions.slice(0, 3));
+      }
     } catch {
-      setSuggestions(buildTemplateSuggestions(user));
+      setSuggestions(buildTemplateSuggestions(user, orders));
     } finally {
       setSuggestionsLoading(false);
     }
   }, [user]);
 
   useEffect(() => { void loadSuggestions(); }, [loadSuggestions]);
+
+  // Initial templates are built at mount, possibly before orders arrive;
+  // rebuild them once orders land (until LLM suggestions take over).
+  useEffect(() => {
+    if (orders?.length && !llmSuggestionsLoadedRef.current) {
+      setSuggestions(buildTemplateSuggestions(user, orders));
+    }
+  }, [orders, user]);
 
   useEffect(() => {
     // Only follow the tail when the user is already near the bottom.
