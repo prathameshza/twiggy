@@ -264,6 +264,26 @@ export function ChatPanel({ user, orders, onCartUpdate, onPreview, onOrderPlaced
   const liveFinalWaitersRef = useRef<Array<() => void>>([]);
   const endRef = useRef<HTMLDivElement>(null);
   const messagesRef = useRef<HTMLDivElement>(null);
+  const chatInputRef = useRef<HTMLTextAreaElement | null>(null);
+  const captionRef = useRef<HTMLSpanElement | null>(null);
+
+  const growChatInput = (el: HTMLTextAreaElement | null) => {
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 120)}px`;
+  };
+
+  useEffect(() => {
+    growChatInput(chatInputRef.current);
+    if (listening && chatInputRef.current) {
+      chatInputRef.current.scrollTop = chatInputRef.current.scrollHeight;
+    }
+  }, [input, listening]);
+
+  useEffect(() => {
+    const cap = captionRef.current;
+    if (cap) cap.scrollTop = cap.scrollHeight;
+  }, [liveInterim]);
   const nearBottomRef = useRef(true);
   const [showScrollBtn, setShowScrollBtn] = useState(false);
 
@@ -901,7 +921,7 @@ export function ChatPanel({ user, orders, onCartUpdate, onPreview, onOrderPlaced
                   return <span key={i} style={{ height: `${Math.max(4, Math.round((4 + lvl * 24) * env))}px` }} />;
                 })}
               </span>
-              <span className="voice-caption">
+              <span className="voice-caption" ref={captionRef}>
                 {liveInterim ? (
                   liveInterim.split(/\s+/).filter(Boolean).map((w, i) => (
                     <span key={i} className="forming-word" style={{ animationDelay: `${Math.min(i * 45, 270)}ms` }}>{w}</span>
@@ -922,11 +942,14 @@ export function ChatPanel({ user, orders, onCartUpdate, onPreview, onOrderPlaced
         <button className="btn-ghost" title="Speak replies" onClick={() => setSpeakReplies((v) => !v)}>
           {speakReplies ? <Volume2 size={16} color="#ff6b2c" /> : <VolumeX size={16} />}
         </button>
-        <input
+        <textarea
+          ref={chatInputRef}
+          rows={1}
           value={input}
-          onChange={(e) => setInput(e.target.value)}
-          onKeyDown={(e) => e.key === 'Enter' && sendMessage()}
+          onChange={(e) => { setInput(e.target.value); growChatInput(e.currentTarget); }}
+          onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage(); } }}
           placeholder="Ask Genie in English or Hinglish..."
+          aria-label="Ask Genie in English or Hinglish"
           disabled={sending}
         />
         <button className="btn-primary" onClick={() => sendMessage()} disabled={sending || !input.trim()}>
