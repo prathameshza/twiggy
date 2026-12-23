@@ -34,7 +34,8 @@ export function OrderTracker({ order, onUpdated }: Props) {
     return () => es.close();
   }, [order.id]);
 
-  const currentIdx = STEPS.indexOf(liveOrder.status);
+  // DELIVERED is terminal: every step (including DELIVERED itself) renders done/green.
+  const currentIdx = liveOrder.status === 'DELIVERED' ? STEPS.length : STEPS.indexOf(liveOrder.status);
 
   const handleCancel = async () => {
     setBusy(true);
