@@ -54,6 +54,21 @@ npm run dev
 
 ### 1. Mint a fresh isolated user token
 
+**Windows PowerShell (recommended on Windows):**
+
+```powershell
+$body = @{ diet = "veg"; allergens = @("peanut"); city = "Bengaluru"; budget = 400 } | ConvertTo-Json
+Invoke-RestMethod -Method Post -Uri https://twiggy-gold.vercel.app/api/eval/token -ContentType "application/json" -Body $body
+```
+
+**Windows cmd.exe** (note the `\"` escapes — cmd does not treat single quotes as string delimiters):
+
+```bat
+curl -X POST https://twiggy-gold.vercel.app/api/eval/token -H "Content-Type: application/json" -d "{\"diet\":\"veg\",\"allergens\":[\"peanut\"],\"city\":\"Bengaluru\",\"budget\":400}"
+```
+
+**macOS / Linux / Git Bash:**
+
 ```bash
 curl -X POST https://twiggy-gold.vercel.app/api/eval/token \
   -H "Content-Type: application/json" \
