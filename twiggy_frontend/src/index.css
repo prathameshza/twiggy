@@ -177,17 +177,16 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); box-sha
   display: flex;
   flex-direction: column;
 }
-.float-mascot {
-  position: absolute;
-  right: 18px;
-  bottom: 16px;
-  z-index: 6;
-  filter: drop-shadow(0 8px 20px rgba(31, 36, 51, 0.18));
+.input-mascot {
+  display: grid;
+  place-items: center;
+  flex: none;
 }
+.input-mascot svg { display: block; }
 .scroll-bottom-btn {
   position: absolute;
   right: 18px;
-  bottom: 86px;
+  bottom: 16px;
   width: 36px; height: 36px;
   border-radius: 50%;
   background: var(--surface-2);
@@ -204,7 +203,7 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); box-sha
   overflow-y: auto;
   overflow-x: hidden;
   overscroll-behavior: contain;
-  padding: 20px 20px 92px;
+  padding: 20px;
   display: flex;
   flex-direction: column;
   gap: 14px;

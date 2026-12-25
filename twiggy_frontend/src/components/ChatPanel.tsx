@@ -955,21 +955,6 @@ export function ChatPanel({ user, orders, onCartUpdate, onPreview, onOrderPlaced
         <div ref={endRef} />
       </div>
 
-      {messages.length > 0 && (
-        <div className="float-mascot">
-          <MascotButton
-            size={56}
-            faceOverride={
-              listening
-                ? 'blocks/curious-tilt'
-                : sending || activeTool
-                  ? MASCOT_FACES.thinking
-                  : undefined
-            }
-          />
-        </div>
-      )}
-
       {showScrollBtn && (
         <button type="button" className="scroll-bottom-btn" onClick={scrollToBottom} aria-label="Scroll to latest message">
           <ChevronDown size={17} />
@@ -1016,6 +1001,18 @@ export function ChatPanel({ user, orders, onCartUpdate, onPreview, onOrderPlaced
       )}
 
       <div className="chat-input-bar">
+        <div className="input-mascot">
+          <MascotButton
+            size={40}
+            faceOverride={
+              listening
+                ? 'blocks/curious-tilt'
+                : sending || activeTool
+                  ? MASCOT_FACES.thinking
+                  : undefined
+            }
+          />
+        </div>
         <button className={`btn-ghost${listening ? ' mic-active' : ''}`} title={listening ? 'Stop listening' : 'Voice input'} aria-pressed={listening} onMouseEnter={() => prefetchLiveToken()} onFocus={() => prefetchLiveToken()} style={listening ? { transform: `scale(${1 + (waveLevels[waveLevels.length - 1] ?? 0) * 0.08})` } : undefined} onClick={() => void toggleVoiceInput()}>
           {listening ? <MicOff size={16} color="#ef4444" /> : <Mic size={16} />}
         </button>
