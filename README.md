@@ -53,6 +53,7 @@ Order food safely in natural language (English or Hinglish) from **Genie** (Twig
 - [Model Pricing & Cost Estimates](#model-pricing--cost-estimates)
 - [Project Structure](#project-structure)
 - [Deployment (Vercel)](#deployment-vercel)
+- [Troubleshooting (Local Development)](#troubleshooting-local-development)
 - [Security & Injection Sanitization](#security--injection-sanitization)
 - [AI Usage Log](#ai-usage-log)
 
@@ -87,7 +88,7 @@ python twiggy_backend\seed.py
 uvicorn twiggy_backend.main:app --reload --port 8000
 ```
 
-Verify the backend is up in another terminal: `curl http://localhost:8000/api/health` → `{"status":"ok"}`. If login shows “Failed to fetch”, the backend on port 8000 isn't running (the frontend at :5173 only proxies `/api` there) — or your DNS refuses the Neon host, in which case set `$env:PGHOSTADDR` to a resolved Neon IP for that session (see [Deployment](#deployment-vercel) notes).
+Verify the backend is up in another terminal: `curl http://localhost:8000/api/health` → `{"status":"ok"}`. If login shows “Failed to fetch”, the backend on port 8000 isn't running (the frontend at :5173 only proxies `/api` there) — or your DNS refuses the Neon host, in which case set `$env:PGHOSTADDR` to a resolved Neon IP for that session (see [Troubleshooting](#troubleshooting-local-development)).
 
 ### 2. Frontend
 
@@ -281,7 +282,35 @@ Environment variables (dashboard — never commit secrets):
 | `ALLOWED_ORIGINS` | CORS origins for the API | Yes |
 | `ENV` | `production` on Vercel | Yes |
 
-Local-dev note: if your DNS refuses the Neon `*.c-5.*` hostname (`getaddrinfo failed`), resolve it via public DNS (`Resolve-DnsName <host> -Server 1.1.1.1`) and set `$env:PGHOSTADDR="<ip>"` in the backend terminal before starting uvicorn — never edit the `.c-5` segment out of `DATABASE_URL`.
+Local development can hit DNS issues with the Neon hostname — see [Troubleshooting](#troubleshooting-local-development).
+
+---
+
+## Troubleshooting (Local Development)
+
+### Login fails with 500 — backend log shows `getaddrinfo failed`
+
+Symptoms: login hangs ~30s then fails (`Request failed (500)` in the UI), and the backend log repeats `error connecting in 'twiggy-pool': failed to resolve host 'ep-…-pooler.c-5.ap-southeast-1.aws.neon.tech': [Errno 11001] getaddrinfo failed`, followed by `PoolTimeout: couldn't get a connection after 30.00 sec`. This is **not a code bug** — your machine's DNS resolver (ISP/router DNS) refuses the Neon hostname, so the connection pool never connects. Production on Vercel is unaffected.
+
+Session fix (same backend terminal, **before** starting uvicorn — a new terminal loses the variable):
+
+```powershell
+# Ctrl+C to stop uvicorn, then:
+$env:PGHOSTADDR="54.255.3.74"
+uvicorn twiggy_backend.main:app --reload --port 8000
+```
+
+Verify in a second terminal: `curl http://localhost:8000/api/health` → `{"status":"ok"}`. If the IP stops working, refresh it via public DNS — `(Resolve-DnsName ep-morning-dew-bi1cs5oc-pooler.c-5.ap-southeast-1.aws.neon.tech -Server 1.1.1.1 -Type A).IPAddress` (also currently `47.131.202.219`, `18.136.225.198`). Never edit the `.c-5` segment out of `DATABASE_URL`.
+
+Permanent fix: set your network adapter's DNS to `1.1.1.1` / `8.8.8.8` (Settings → Network → DNS → Manual), run `ipconfig /flushdns`, and `PGHOSTADDR` is no longer needed.
+
+### “Failed to fetch” on login
+
+The backend isn't running on port 8000 (the frontend at :5173 only proxies `/api` there), or uvicorn was started from the wrong directory (`ModuleNotFoundError: No module named 'twiggy_backend'` — run it from the repo root, not inside `twiggy_backend/`). If `uvicorn` is suddenly “not recognized”, the venv was deactivated — re-run `.\twiggy_backend\.venv\Scripts\Activate.ps1`.
+
+### Repeated `GET /health 404` lines in the backend log
+
+Harmless. The health route is `/api/health`; bare `/health` doesn't exist — something (a browser tab or monitor) polling the wrong path just 404s. Use `curl http://localhost:8000/api/health` to check the backend.
 
 ---
 
