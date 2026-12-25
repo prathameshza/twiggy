@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { api, setToken } from '../api/client';
+import { MascotButton } from '../components/ChatPanel';
 import type { Diet, UserProfile } from '../types';
 
 interface Props {
@@ -7,6 +8,16 @@ interface Props {
 }
 
 const CITIES = ['Bengaluru', 'Mumbai', 'Delhi', 'Pune', 'Hyderabad', 'Chennai'];
+
+const DISHES = [
+  { src: '/auth/biryani.jpg', name: 'Dum Biryani', meta: 'saffron · lemon · herbs' },
+  { src: '/auth/dosa.jpg', name: 'Crisp Dosa', meta: 'with coconut chutney' },
+  { src: '/auth/thali.jpg', name: 'Paneer Thali', meta: 'naan · jeera rice · curries' },
+  { src: '/auth/momos.jpg', name: 'Steamed Momos', meta: 'bamboo steamer · spicy chutneys' },
+  { src: '/auth/mithai.jpg', name: 'Kaju Katli', meta: 'cashew mithai · festive treats' },
+] as const;
+
+const MARQUEE_ITEMS = ['Biryani', 'Dosa', 'Momos', 'Thali', 'Chole Bhature', 'Pav Bhaji', 'Kaju Katli', 'Masala Dosa', 'Pulao', 'Jalebi', 'Vada Pav', 'Dahi Puri'];
 
 export function AuthPage({ onAuth }: Props) {
   const [mode, setMode] = useState<'login' | 'signup'>('login');
@@ -20,6 +31,17 @@ export function AuthPage({ onAuth }: Props) {
   const [budget, setBudget] = useState('500');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [dishIndex, setDishIndex] = useState(0);
+  const [dishPaused, setDishPaused] = useState(false);
+
+  // Auto-advance the food showcase; pause on hover/focus and rest
+  // entirely under prefers-reduced-motion.
+  useEffect(() => {
+    if (dishPaused) return;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const t = setInterval(() => setDishIndex((i) => (i + 1) % DISHES.length), 3500);
+    return () => clearInterval(t);
+  }, [dishPaused]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -54,6 +76,77 @@ export function AuthPage({ onAuth }: Props) {
 
   return (
     <div className="auth-wrap">
+      <section
+        className="auth-showcase"
+        aria-label="Food showcase"
+        onMouseEnter={() => setDishPaused(true)}
+        onMouseLeave={() => setDishPaused(false)}
+        onFocus={() => setDishPaused(true)}
+        onBlur={() => setDishPaused(false)}
+      >
+        <div className="auth-blob blob-a" aria-hidden="true" />
+        <div className="auth-blob blob-b" aria-hidden="true" />
+        <div className="auth-show-inner">
+          <div className="auth-show-copy">
+            <h1>
+              Craving something?
+              <br />
+              Genie finds it — <em>safely.</em>
+            </h1>
+            <p>
+              Tell Genie your diet, allergens and budget. It searches nearby kitchens, previews every
+              order, and never crosses your guardrails.
+            </p>
+            <div className="auth-show-mascot">
+              <MascotButton size={54} />
+              <span>Meet Genie, your food-safety sidekick. Click it — it cycles faces.</span>
+            </div>
+          </div>
+
+          <div className="dish-stage">
+            <div className="dish-ring" aria-hidden="true" />
+            {DISHES.map((dish, i) => (
+              <figure key={dish.src} className={`dish-card${i === dishIndex ? ' active' : ''}`} aria-hidden={i !== dishIndex}>
+                <img src={dish.src} alt={i === dishIndex ? dish.name : ''} loading={i === 0 ? 'eager' : 'lazy'} />
+                <figcaption>
+                  <span className="dish-name">{dish.name}</span>
+                  <span className="dish-meta">{dish.meta}</span>
+                </figcaption>
+              </figure>
+            ))}
+            <span className="dish-chip chip-veg" aria-hidden="true">guardrails on</span>
+            <span className="dish-chip chip-safe" aria-hidden="true">allergen-safe</span>
+            <span className="dish-chip chip-budget" aria-hidden="true">budget checked</span>
+          </div>
+
+          <div className="dish-dots">
+            {DISHES.map((dish, i) => (
+              <button
+                key={dish.src}
+                type="button"
+                className={`dish-dot${i === dishIndex ? ' active' : ''}`}
+                onClick={() => setDishIndex(i)}
+                aria-label={`Show ${dish.name}`}
+                aria-current={i === dishIndex}
+              />
+            ))}
+          </div>
+        </div>
+        <div className="auth-marquee" aria-hidden="true">
+          <div className="marquee-track">
+            {[0, 1].map((copy) => (
+              <span className="marquee-group" key={copy}>
+                {MARQUEE_ITEMS.map((item) => (
+                  <span className="marquee-item" key={`${copy}-${item}`}>
+                    {item}
+                    <i>✦</i>
+                  </span>
+                ))}
+              </span>
+            ))}
+          </div>
+        </div>
+      </section>
       <div className="auth-card">
         <div className="auth-brand">
           <img className="auth-brand-mark" src="/logo.png" alt="Twiggy logo" />

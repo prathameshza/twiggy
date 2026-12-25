@@ -60,7 +60,7 @@ function GenieMascot({
   );
 }
 
-function MascotButton({
+export function MascotButton({
   size,
   faceOverride,
   initialFaceIndex = 0,
