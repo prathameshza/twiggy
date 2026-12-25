@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { LogOut, User } from 'lucide-react';
+import { Leaf, LogOut, MapPin, NutOff, User } from 'lucide-react';
 import { api, getToken, setToken } from './api/client';
 import { CartPanel } from './components/CartPanel';
 import { ChatPanel } from './components/ChatPanel';
@@ -92,11 +92,11 @@ export function App() {
         <div className="brand">
           <img className="brand-logo" src="/logo.png" alt="Twiggy logo" />
           <span>Twiggy Genie</span>
-          <span className="badge badge-ok">{user.diet}</span>
+          <span className="badge badge-ok"><Leaf size={12} />{user.diet}</span>
           {user.allergens.length > 0 && (
-            <span className="badge badge-warn">No: {user.allergens.join(', ')}</span>
+            <span className="badge badge-warn"><NutOff size={12} />No: {user.allergens.join(', ')}</span>
           )}
-          <span className="badge">{user.city}</span>
+          <span className="badge"><MapPin size={12} />{user.city}</span>
         </div>
         <div className="topbar-actions">
           <button className="btn-ghost" onClick={() => setProfileOpen(true)}>

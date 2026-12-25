@@ -294,7 +294,13 @@ function renderRichText(text: string): ReactNode {
       return;
     }
     flush();
-    if (line.trim()) blocks.push(<p key={idx} className="rich-p">{renderInline(line)}</p>);
+    const trimmed = line.trim();
+    if (trimmed) {
+      const isHeading =
+        (trimmed.endsWith(':') && trimmed.length <= 34) ||
+        (trimmed.length <= 42 && !/[.!?]$/.test(trimmed) && trimmed.split(/\s+/).length <= 6);
+      blocks.push(<p key={idx} className={isHeading ? 'rich-h' : 'rich-p'}>{renderInline(line)}</p>);
+    }
   });
   flush();
   return blocks;

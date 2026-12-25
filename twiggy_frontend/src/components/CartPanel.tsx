@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Flame } from 'lucide-react';
+import { Flame, ShieldCheck } from 'lucide-react';
 import { api } from '../api/client';
 import type { CartItem, CartState, Order, OrderPreview } from '../types';
 
@@ -167,23 +167,22 @@ export function CartPanel({ cart, preview, onCartChange, onPreviewChange, onOrde
               {busy ? 'Preparing preview...' : 'Preview Order'}
             </button>
           ) : (
-            <div style={{ marginTop: 12, padding: 10, borderRadius: 8, background: 'var(--surface)', border: '1px solid var(--accent)' }}>
-              <div style={{ fontSize: 12, fontWeight: 700, color: '#ffb391' }}>Confirmation Ready (5 min TTL)</div>
-              <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 4 }}>
+            <div className="confirm-box">
+              <div className="confirm-title"><ShieldCheck size={15} /> Confirmation Ready (5 min TTL)</div>
+              <div className="confirm-sub">
                 {preview.restaurants && preview.restaurants.length > 1
                   ? `${preview.restaurants.length} restaurants · `
                   : ''}
                 Delivering to: {preview.delivery_address}
               </div>
               {preview.requires_high_value_ack && (
-                <label style={{ display: 'flex', gap: 8, fontSize: 12, color: '#fde68a', marginTop: 8, cursor: 'pointer' }}>
+                <label className="confirm-ack">
                   <input type="checkbox" checked={highValAck} onChange={(e) => setHighValAck(e.target.checked)} />
-                  Order exceeds ₹2,000 — I confirm placing ₹{preview.total}.
+                  <span>Order exceeds ₹2,000 — I confirm placing ₹{preview.total}.</span>
                 </label>
               )}
               <button
-                className="btn-primary"
-                style={{ width: '100%', marginTop: 10 }}
+                className="btn-primary confirm-btn"
                 disabled={busy || (preview.requires_high_value_ack && !highValAck)}
                 onClick={handlePlace}
               >
