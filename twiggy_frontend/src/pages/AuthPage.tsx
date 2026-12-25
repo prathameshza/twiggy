@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { Leaf, ShieldCheck, Sparkles, Wallet } from 'lucide-react';
 import { api, setToken } from '../api/client';
 import { MascotButton } from '../components/ChatPanel';
 import type { Diet, UserProfile } from '../types';
@@ -10,11 +11,11 @@ interface Props {
 const CITIES = ['Bengaluru', 'Mumbai', 'Delhi', 'Pune', 'Hyderabad', 'Chennai'];
 
 const DISHES = [
-  { src: '/auth/biryani.jpg', name: 'Dum Biryani', meta: 'saffron · lemon · herbs' },
-  { src: '/auth/dosa.jpg', name: 'Crisp Dosa', meta: 'with coconut chutney' },
-  { src: '/auth/thali.jpg', name: 'Paneer Thali', meta: 'naan · jeera rice · curries' },
-  { src: '/auth/momos.jpg', name: 'Steamed Momos', meta: 'bamboo steamer · spicy chutneys' },
-  { src: '/auth/mithai.jpg', name: 'Kaju Katli', meta: 'cashew mithai · festive treats' },
+  { src: '/auth/biryani.jpg', name: 'Dum Biryani', meta: 'saffron · lemon · herbs', pos: 'center' },
+  { src: '/auth/dosa.jpg', name: 'Crisp Dosa', meta: 'with coconut chutney', pos: 'center 38%' },
+  { src: '/auth/thali.jpg', name: 'Paneer Thali', meta: 'naan · jeera rice · curries', pos: 'center' },
+  { src: '/auth/momos.jpg', name: 'Steamed Momos', meta: 'bamboo steamer · spicy chutneys', pos: 'center' },
+  { src: '/auth/mithai.jpg', name: 'Kaju Katli', meta: 'cashew mithai · festive treats', pos: 'center 80%' },
 ] as const;
 
 const MARQUEE_ITEMS = ['Biryani', 'Dosa', 'Momos', 'Thali', 'Chole Bhature', 'Pav Bhaji', 'Kaju Katli', 'Masala Dosa', 'Pulao', 'Jalebi', 'Vada Pav', 'Dahi Puri'];
@@ -33,6 +34,19 @@ export function AuthPage({ onAuth }: Props) {
   const [busy, setBusy] = useState(false);
   const [dishIndex, setDishIndex] = useState(0);
   const [dishPaused, setDishPaused] = useState(false);
+  const stageRef = useRef<HTMLDivElement | null>(null);
+
+  // Subtle mouse parallax on the dish stage (CSS vars, no re-renders);
+  // skipped entirely under prefers-reduced-motion.
+  const handleShowcaseMove = (e: React.MouseEvent<HTMLElement>) => {
+    const el = stageRef.current;
+    if (!el || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    const px = (e.clientX - r.left) / r.width - 0.5;
+    const py = (e.clientY - r.top) / r.height - 0.5;
+    el.style.setProperty('--px', px.toFixed(3));
+    el.style.setProperty('--py', py.toFixed(3));
+  };
 
   // Auto-advance the food showcase; pause on hover/focus and rest
   // entirely under prefers-reduced-motion.
@@ -83,9 +97,15 @@ export function AuthPage({ onAuth }: Props) {
         onMouseLeave={() => setDishPaused(false)}
         onFocus={() => setDishPaused(true)}
         onBlur={() => setDishPaused(false)}
+        onMouseMove={handleShowcaseMove}
       >
         <div className="auth-blob blob-a" aria-hidden="true" />
         <div className="auth-blob blob-b" aria-hidden="true" />
+        <span className="auth-sparkle sp1" aria-hidden="true">✦</span>
+        <span className="auth-sparkle sp2" aria-hidden="true">✦</span>
+        <span className="auth-sparkle sp3" aria-hidden="true">✦</span>
+        <span className="auth-sparkle sp4" aria-hidden="true">✦</span>
+        <span className="auth-sparkle sp5" aria-hidden="true">✦</span>
         <div className="auth-show-inner">
           <div className="auth-show-copy">
             <h1>
@@ -101,25 +121,48 @@ export function AuthPage({ onAuth }: Props) {
               <MascotButton size={54} />
               <span>Meet Genie, your food-safety sidekick. Click it — it cycles faces.</span>
             </div>
+            <ul className="auth-checks">
+              <li><ShieldCheck size={15} /> Diet &amp; allergens enforced</li>
+              <li><Wallet size={15} /> Budget checked before you pay</li>
+              <li><Sparkles size={15} /> Always previews first</li>
+            </ul>
           </div>
 
-          <div className="dish-stage">
+          <div className="dish-stage" ref={stageRef}>
             <div className="dish-ring" aria-hidden="true" />
+            <div className="dish-peek" aria-hidden="true">
+              <img key={DISHES[(dishIndex + 1) % DISHES.length].src} src={DISHES[(dishIndex + 1) % DISHES.length].src} alt="" />
+            </div>
             {DISHES.map((dish, i) => (
               <figure key={dish.src} className={`dish-card${i === dishIndex ? ' active' : ''}`} aria-hidden={i !== dishIndex}>
-                <img src={dish.src} alt={i === dishIndex ? dish.name : ''} loading={i === 0 ? 'eager' : 'lazy'} />
+                <img src={dish.src} alt={i === dishIndex ? dish.name : ''} loading={i === 0 ? 'eager' : 'lazy'} style={{ objectPosition: dish.pos }} />
                 <figcaption>
                   <span className="dish-name">{dish.name}</span>
                   <span className="dish-meta">{dish.meta}</span>
                 </figcaption>
               </figure>
             ))}
-            <span className="dish-chip chip-veg" aria-hidden="true">guardrails on</span>
-            <span className="dish-chip chip-safe" aria-hidden="true">allergen-safe</span>
-            <span className="dish-chip chip-budget" aria-hidden="true">budget checked</span>
+            <div className="steam" aria-hidden="true"><i /><i /><i /></div>
+            <div className="dish-badge" aria-hidden="true">
+              <svg viewBox="0 0 100 100" className="dish-badge-ring">
+                <defs>
+                  <path id="authBadgeCircle" d="M50,50 m-38,0 a38,38 0 1,1 76,0 a38,38 0 1,1 -76,0" />
+                </defs>
+                <text>
+                  <textPath href="#authBadgeCircle">ORDER SAFE • EAT HAPPY • ORDER SAFE • EAT HAPPY •</textPath>
+                </text>
+              </svg>
+              <span className="dish-badge-icon"><Leaf size={22} /></span>
+            </div>
+            <span className="dish-chip chip-veg" aria-hidden="true"><Leaf size={13} /> guardrails on</span>
+            <span className="dish-chip chip-safe" aria-hidden="true"><ShieldCheck size={13} /> allergen-safe</span>
+            <span className="dish-chip chip-budget" aria-hidden="true"><Wallet size={13} /> budget checked</span>
           </div>
 
           <div className="dish-dots">
+            <span className="dish-count-inline" key={dishIndex} aria-hidden="true">
+              {String(dishIndex + 1).padStart(2, '0')} / {String(DISHES.length).padStart(2, '0')}
+            </span>
             {DISHES.map((dish, i) => (
               <button
                 key={dish.src}
@@ -130,6 +173,9 @@ export function AuthPage({ onAuth }: Props) {
                 aria-current={i === dishIndex}
               />
             ))}
+          </div>
+          <div className="dish-progress" aria-hidden="true">
+            <span key={dishIndex} className="dish-progress-fill" />
           </div>
         </div>
         <div className="auth-marquee" aria-hidden="true">
