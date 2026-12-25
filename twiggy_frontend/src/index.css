@@ -632,6 +632,61 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); box-sha
 
 /* App Shell */
 .app-shell { display: flex; flex-direction: column; height: 100%; }
+
+/* Bootstrap skeleton (initial load + right after login) */
+.boot-shell { height: 100%; display: flex; flex-direction: column; background: var(--bg); }
+.boot-topbar {
+  display: flex; align-items: center; gap: 12px;
+  padding: 12px 20px; background: var(--surface); border-bottom: 1px solid var(--border);
+}
+.skel {
+  border-radius: 12px;
+  background: linear-gradient(90deg, #efede7 25%, #f8f6f1 40%, #efede7 60%);
+  background-size: 200% 100%;
+  animation: skelShimmer 1.4s linear infinite;
+}
+@keyframes skelShimmer { to { background-position: -200% 0; } }
+.skel-logo { width: 34px; height: 34px; border-radius: 9px; flex: none; }
+.skel-title { width: 150px; height: 22px; }
+.skel-chip { width: 64px; height: 24px; border-radius: 999px; }
+.skel-avatar { margin-left: auto; width: 128px; height: 36px; }
+.boot-main { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) 370px; min-height: 0; }
+.boot-chat { position: relative; padding: 24px; display: flex; flex-direction: column; gap: 16px; }
+.skel-user-msg {
+  align-self: flex-end; width: 280px; max-width: 60%; height: 44px;
+  border-radius: 18px; border-bottom-right-radius: 4px;
+}
+.skel-ai-msg {
+  align-self: flex-start; width: min(560px, 82%); height: 104px;
+  border-radius: 18px; border-bottom-left-radius: 4px;
+}
+.skel-ai-msg.short { width: min(380px, 70%); height: 62px; }
+.boot-status {
+  position: absolute; left: 0; right: 0; bottom: 30px;
+  display: flex; flex-direction: column; align-items: center; gap: 10px;
+  color: var(--muted); font-weight: 600; font-size: 14px;
+}
+.boot-mascot { display: inline-grid; place-items: center; animation: bootBob 1.6s ease-in-out infinite; }
+@keyframes bootBob {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-8px); }
+}
+.boot-side { border-left: 1px solid var(--border); padding: 20px; display: flex; flex-direction: column; gap: 16px; }
+.skel-card { height: 190px; border-radius: 18px; }
+.skel-card.short { height: 130px; }
+.chat-skeletons { display: flex; flex-direction: column; gap: 14px; width: 100%; }
+.chat-loading-note {
+  margin-top: 18px;
+  display: flex; flex-direction: column; align-items: center; gap: 10px;
+  color: var(--muted); font-size: 13.5px; font-weight: 600;
+}
+@media (max-width: 920px) {
+  .boot-main { grid-template-columns: 1fr; }
+  .boot-side { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .skel, .boot-mascot { animation: none; }
+}
 .topbar {
   display: flex;
   align-items: center;

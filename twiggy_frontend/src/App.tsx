@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Leaf, LogOut, MapPin, NutOff, User } from 'lucide-react';
 import { api, getToken, setToken } from './api/client';
 import { CartPanel } from './components/CartPanel';
-import { ChatPanel } from './components/ChatPanel';
+import { ChatPanel, MascotButton } from './components/ChatPanel';
 import { OrderTracker } from './components/OrderTracker';
 import { ProfileModal } from './components/ProfileModal';
 import { AuthPage } from './pages/AuthPage';
@@ -23,6 +23,7 @@ const EMPTY_CART: CartState = {
 export function App() {
   const [user, setUser] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState(true);
+  const [bootstrapping, setBootstrapping] = useState(false);
   const [cart, setCart] = useState<CartState>(EMPTY_CART);
   const [preview, setPreview] = useState<OrderPreview | null>(null);
   const [orders, setOrders] = useState<Order[]>([]);
@@ -61,8 +62,16 @@ export function App() {
   }, []);
 
   const handleAuth = async (u: UserProfile) => {
+    // Keep the skeleton up until cart/orders land so the workspace
+    // doesn't mount empty and then pop-fill a moment later.
+    setBootstrapping(true);
+    try {
+      await loadWorkspace();
+    } catch {
+      // Keep empty defaults; the workspace still renders and works.
+    }
     setUser(u);
-    await loadWorkspace();
+    setBootstrapping(false);
   };
 
   const handleLogout = () => {
@@ -83,7 +92,34 @@ export function App() {
     });
   };
 
-  if (loading) return <div className="auth-wrap" style={{ color: 'var(--muted)' }}>Loading Twiggy Genie...</div>;
+  if (loading || bootstrapping) {
+    return (
+      <div className="boot-shell" role="status" aria-label="Loading Twiggy Genie">
+        <div className="boot-topbar">
+          <div className="skel skel-logo" />
+          <div className="skel skel-title" />
+          <div className="skel skel-chip" />
+          <div className="skel skel-chip" />
+          <div className="skel skel-avatar" />
+        </div>
+        <div className="boot-main">
+          <div className="boot-chat">
+            <div className="skel skel-user-msg" />
+            <div className="skel skel-ai-msg" />
+            <div className="skel skel-ai-msg short" />
+            <div className="boot-status">
+              <span className="boot-mascot"><MascotButton size={64} /></span>
+              <span>Setting the table…</span>
+            </div>
+          </div>
+          <aside className="boot-side" aria-hidden="true">
+            <div className="skel skel-card" />
+            <div className="skel skel-card short" />
+          </aside>
+        </div>
+      </div>
+    );
+  }
   if (!user) return <AuthPage onAuth={handleAuth} />;
 
   return (

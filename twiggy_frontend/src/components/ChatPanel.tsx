@@ -363,6 +363,7 @@ export function ChatPanel({ user, orders, onCartUpdate, onPreview, onOrderPlaced
   }, [liveInterim]);
   const nearBottomRef = useRef(true);
   const [showScrollBtn, setShowScrollBtn] = useState(false);
+  const [historyLoading, setHistoryLoading] = useState(true);
 
   // Warm the Live token cache so the first mic tap connects instantly.
   useEffect(() => { prefetchLiveToken(); }, []);
@@ -379,7 +380,8 @@ export function ChatPanel({ user, orders, onCartUpdate, onPreview, onOrderPlaced
           }))
         );
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => setHistoryLoading(false));
   }, []);
 
   const loadSuggestions = useCallback(async () => {
@@ -913,7 +915,17 @@ export function ChatPanel({ user, orders, onCartUpdate, onPreview, onOrderPlaced
     <div className="chat-panel">
       <div className="chat-scroll-wrap">
       <div className="chat-messages" ref={messagesRef} onScroll={handleMessagesScroll}>
-        {messages.length === 0 && (
+        {historyLoading && messages.length === 0 ? (
+          <div className="chat-skeletons" role="status" aria-label="Loading conversation">
+            <div className="skel skel-user-msg" />
+            <div className="skel skel-ai-msg" />
+            <div className="skel skel-ai-msg short" />
+            <div className="chat-loading-note">
+              <span className="boot-mascot"><MascotButton size={38} /></span>
+              Loading your conversation…
+            </div>
+          </div>
+        ) : messages.length === 0 && (
           <div style={{ color: 'var(--muted)', fontSize: 14, margin: 'auto', textAlign: 'center', maxWidth: 420 }}>
             <div className="empty-mascot"><HeroMascot /></div>
             <div style={{ fontSize: 22, fontWeight: 700, color: 'var(--text)', marginBottom: 6 }}>
