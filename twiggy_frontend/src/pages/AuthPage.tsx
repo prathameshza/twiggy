@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Leaf, ShieldCheck, Sparkles, Wallet } from 'lucide-react';
+import { Eye, EyeOff, Leaf, ShieldCheck, Sparkles, Wallet } from 'lucide-react';
 import { api, setToken } from '../api/client';
 import { MascotButton } from '../components/ChatPanel';
 import type { Diet, UserProfile } from '../types';
@@ -24,6 +24,7 @@ export function AuthPage({ onAuth }: Props) {
   const [mode, setMode] = useState<'login' | 'signup'>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [name, setName] = useState('');
   const [city, setCity] = useState('Bengaluru');
   const [address, setAddress] = useState('');
@@ -271,8 +272,29 @@ export function AuthPage({ onAuth }: Props) {
             <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" />
           </div>
           <div className="field">
-            <label>Password</label>
-            <input type="password" required minLength={6} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••" />
+            <label htmlFor="auth-password">Password</label>
+            <div className="password-wrap">
+              <input
+                id="auth-password"
+                type={showPassword ? 'text' : 'password'}
+                required
+                minLength={6}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="••••••"
+                autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+              />
+              <button
+                type="button"
+                className="password-toggle"
+                onClick={() => setShowPassword((v) => !v)}
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                aria-pressed={showPassword}
+                title={showPassword ? 'Hide password' : 'Show password'}
+              >
+                {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+              </button>
+            </div>
           </div>
           <button type="submit" className="btn-primary" disabled={busy}>
             {busy ? 'Please wait...' : mode === 'login' ? 'Log In' : 'Create Account'}
