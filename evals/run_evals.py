@@ -42,9 +42,9 @@ DATA_PATH = ROOT_DIR / "data" / "intents.json"
 DEFAULT_OUT = ROOT_DIR / "evals" / "results" / "eval_results.json"
 
 # Rough Gemini Flash-Lite list-price estimate for reporting only (not billed):
-# $0.10 per 1M input tokens, $0.40 per 1M output tokens.
-COST_PER_1M_IN = 0.10
-COST_PER_1M_OUT = 0.40
+# $0.30 per 1M input tokens, $2.50 per 1M output tokens (incl. thinking).
+COST_PER_1M_IN = 0.30
+COST_PER_1M_OUT = 2.50
 
 
 def enrich_items(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -320,7 +320,7 @@ def main() -> int:
     print(f"| Avg tool calls / intent | {s['avg_tool_calls']} |")
     print(f"| Avg latency / intent (ms) | {s['avg_latency_ms']} |")
     print(f"| Total tokens (in/out) | {s['total_input_tokens']} / {s['total_output_tokens']} |")
-    print(f"| Est. cost USD (approx. $0.10/M in, $0.40/M out) | ${s['est_cost_usd_total']:.4f} |")
+    print(f"| Est. cost USD (approx. $0.30/M in, $2.50/M out) | ${s['est_cost_usd_total']:.4f} |")
     print(f"Results written to {out_path}")
     return 0
 

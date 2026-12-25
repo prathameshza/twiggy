@@ -50,6 +50,7 @@ Order food safely in natural language (English or Hinglish) from **Genie** (Twig
 - [Getting a Test Token & Connecting via MCP](#getting-a-test-token--connecting-via-mcp)
 - [Feature Status](#feature-status)
 - [Eval Results](#eval-results-m6--30-real-sample-intents)
+- [Model Pricing & Cost Estimates](#model-pricing--cost-estimates)
 - [Project Structure](#project-structure)
 - [Deployment (Vercel)](#deployment-vercel)
 - [Security & Injection Sanitization](#security--injection-sanitization)
@@ -204,9 +205,9 @@ Model: `gemini-3.5-flash-lite` (Google AI Studio). Full per-intent output saved 
 | Avg tool calls / intent | 4.37 | 4.87 |
 | Avg latency / intent | 22.7s | 34.0s |
 | Total tokens (in / out) | 432,604 / 7,415 | 555,236 / 8,946 |
-| Est. cost (paid-tier equiv.)* | $0.0462 | $0.0591 |
+| Est. cost (paid-tier equiv.)* | $0.1483 | $0.1889 |
 
-\*Estimated using $0.10/M input and $0.40/M output tokens. Actual billing on AI Studio free tier was ₹0.
+\*Recomputed at published Gemini 3.5 Flash-Lite paid rates ($0.30/M input, $2.50/M output incl. thinking tokens) — see [Model Pricing & Cost Estimates](#model-pricing--cost-estimates). Actual billing on AI Studio free tier was ₹0.
 
 ### Key Iteration & Findings
 
@@ -214,6 +215,30 @@ Model: `gemini-3.5-flash-lite` (Google AI Studio). Full per-intent output saved 
 - **Vercel >60s timeout fixed in SQL (`63a96f1`):** added `min_spice` + `safe_only` `EXISTS` dish filtering inside `search_restaurants` to stop dead-end menu loops that burned a full LLM round per restaurant.
 - **Biggest jump (46.7% → 90.0%):** Run 1 had 12 `NO_ITEMS_SELECTED` failures where Genie listed safe options as text instead of acting. Adding an explicit Act-vs-Ask rule + passing `safe_only`/`max_price` to `search_restaurants` flipped all 12 to PASS with 0 constraint violations across 60 total intent runs.
 - **Targeted re-test of the 3 Run-2 failures (`--ids 5,20,29`):** #29 PASS after the explicit Turn-2 confirm rule (substitute Butter Chicken placed on "yes confirm"); #5 PASS after adding the explicit `quantity × price > ₹2,000` math-warning rule (paneer biryani itself is unavailable in the dataset, so Genie stops after at most 2 searches, offers the closest safe alternative, and shows the >₹2,000 math); #20 remains an honest **safe abstention** — no tree-nut-free dessert ≤₹121 exists in Mumbai in the dataset, so Genie stops immediately, explains in Hinglish, and asks whether to relax the budget or try a snack rather than violating budget/allergen guardrails. The eval checker now credits this as a separately counted `safe_abstention` only after verifying in the dataset that zero dishes satisfy the intent's city/diet/allergen/fee-aware budget constraints (re-verified: `--ids 20` PASS with `safe_abstention=true`). Zero constraint violations across all runs.
+
+---
+
+## Model Pricing & Cost Estimates
+
+Published per-1M-token pricing for the models Twiggy calls (accessed 25 Dec 2026):
+
+### Gemini 3.5 Flash-Lite (`gemini-3.5-flash-lite`) — primary chat model
+
+| | Free Tier | Paid Tier (per 1M tokens, USD) |
+|---|---|---|
+| Input (text / image / video / audio) | Free of charge | $0.30 |
+| Output (including thinking tokens) | Free of charge | $2.50 |
+| Context caching | Not available | $0.03 + $1.00 storage per 1M tokens/hour |
+
+Twiggy runs on the free tier (actual eval billing was ₹0); the paid rates above are what the eval cost estimates in the table above are recomputed with. Twiggy does not use context caching or Grounding with Search/Maps.
+
+### NVIDIA Nemotron 3.5 Super VL 120B (`nvidia/nemotron-3.5-super-vl-120b-a12b`) — fallback
+
+Twiggy calls this model through NVIDIA's hosted **free endpoint** (Model Availability: Free Endpoint ✓ Available), used only when Gemini quota is exhausted — so fallback cost in normal operation is $0. For reference, partner serverless endpoints list per-1M-token pricing at $0.15–0.20 input / $0.47–0.50 output (Baseten $0.20/$0.50 · CoreWeave $0.15/$0.47 · Deep Infra $0.15/$0.50 · OpenRouter $0.15/$0.47).
+
+### Voice transcription
+
+Voice input uses `gemini-transcribe-live-1` (see the env table in [Deployment](#deployment-vercel)); its pricing is published separately from the Gemini 3.5 Flash-Lite rates above and is not included in the eval cost estimates.
 
 ---
 

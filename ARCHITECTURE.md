@@ -98,4 +98,4 @@ Because Vercel serverless functions are stateless and short-lived, there is no b
 | Single Vercel deployment (`vercel.json` `framework: null`) | One URL for UI, REST API, and `/mcp`; ₹0 free tier | Hobby plan caps Python function `maxDuration` at 60s |
 | SQL `EXISTS` pre-filtering in `search_restaurants` | Eliminates dead-end menu checks; keeps live turns inside 60s | Slightly richer query parameters for tool callers |
 | Deterministic timestamp order simulator | Survives cold starts with zero workers/cron jobs | Accelerated demo timeline (~2.5 min total delivery) |
-| Gemini Live streaming transcription for voice (ephemeral token, TEXT-only, dish vocabulary) | Accurate English/Hinglish with near-instant captions, no browser SpeechRecognition quirks | Needs `GOOGLE_API_KEY`; free-tier quota can exhaust |
+| Gemini Live streaming transcription for voice (ephemeral token, TEXT-only, dish vocabulary) | Accurate English/Hinglish with near-instant captions, no browser SpeechRecognition quirks | Needs `GOOGLE_API_KEY`; free-tier quota can exhaust (model pricing: see README → Model Pricing & Cost Estimates) |
