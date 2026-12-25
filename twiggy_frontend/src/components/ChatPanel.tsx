@@ -60,8 +60,16 @@ function GenieMascot({
   );
 }
 
-function MascotButton({ size, faceOverride }: { size: number; faceOverride?: string }) {
-  const [faceIndex, setFaceIndex] = useState(0);
+function MascotButton({
+  size,
+  faceOverride,
+  initialFaceIndex = 0,
+}: {
+  size: number;
+  faceOverride?: string;
+  initialFaceIndex?: number;
+}) {
+  const [faceIndex, setFaceIndex] = useState(initialFaceIndex);
   const face = faceOverride ?? HERO_FACE_CYCLE[faceIndex % HERO_FACE_CYCLE.length];
   return (
     <button
@@ -909,12 +917,12 @@ export function ChatPanel({ user, orders, onCartUpdate, onPreview, onOrderPlaced
           </div>
         )}
 
-        {messages.map((m) => (
+        {messages.map((m, mi) => (
           <div key={m.id} className={m.error ? 'msg msg-error' : `msg ${m.role === 'user' ? 'msg-user' : 'msg-assistant'}`}>
             {m.error ? (
               <div className="msg-head msg-error-head"><AlertTriangle size={13} /> Something went wrong</div>
             ) : m.role === 'assistant' && (
-              <div className="msg-head"><span className="genie-mascot-sm"><GenieMascot size={32} face={m.streaming ? MASCOT_FACES.thinking : MASCOT_FACES.happy} motion={m.streaming ? 'always' : 'hover'} /></span> Genie</div>
+              <div className="msg-head"><span className="genie-mascot-sm"><MascotButton size={32} initialFaceIndex={mi} faceOverride={m.streaming ? MASCOT_FACES.thinking : undefined} /></span> Genie</div>
             )}
             <div>{m.role === 'assistant' ? renderRichText(m.content || (m.streaming ? 'Thinking…' : '')) : (m.content || '')}</div>
             {m.role === 'assistant' && m.tool_trace && m.tool_trace.length > 0 && (
