@@ -442,14 +442,17 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); box-sha
 .auth-card {
   display: flex;
   flex-direction: column;
-  justify-content: safe center;
+  justify-content: flex-start;
   align-items: center;
   overflow-y: auto;
   background: var(--surface);
   border-left: 1px solid var(--border);
-  padding: 36px clamp(22px, 4vw, 54px);
+  padding: 24px clamp(22px, 4vw, 54px);
   animation: authIn 0.7s 0.12s ease both;
 }
+/* Auto-margin spacers center the card when it fits; when it overflows they
+   collapse to 0 so the top (logo) stays reachable instead of clipping. */
+.auth-card::before, .auth-card::after { content: ""; margin: auto; }
 .auth-card > * { width: 100%; max-width: 420px; }
 @keyframes authIn {
   from { opacity: 0; transform: translateY(14px); }
@@ -477,6 +480,10 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); box-sha
   .auth-show-inner { gap: 16px; padding-top: 28px; }
   .auth-checks { margin-top: 10px; }
   .dish-stage { height: min(34vh, 300px); }
+}
+@media (min-width: 921px) and (max-height: 700px) {
+  .auth-card.is-signup .auth-tagline { display: none; }
+  .auth-card.is-signup .auth-form { gap: 8px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .auth-showcase, .auth-card { animation: none; }
@@ -610,6 +617,22 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); box-sha
 .select-option:hover { background: var(--surface-2); }
 .select-option.selected { background: rgba(252, 128, 25, 0.12); color: #b85c14; font-weight: 700; }
 .auth-submit { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+.auth-tagline { color: var(--muted); font-size: 13px; margin: 8px 0 0; }
+.auth-credentials { display: contents; }
+/* Compact sign-up: the full form must fit the viewport without scrolling —
+   horizontal brand lockup, tighter paddings/gaps, smaller inputs. */
+.auth-card.is-signup { padding-top: 20px; padding-bottom: 20px; }
+.auth-card.is-signup .auth-brand { flex-direction: row; justify-content: center; gap: 10px; }
+.auth-card.is-signup .auth-brand-mark { width: 42px; height: 42px; }
+.auth-card.is-signup .auth-brand-word { width: 148px; }
+.auth-card.is-signup .auth-tagline { margin-top: 6px; font-size: 12.5px; }
+.auth-card.is-signup .auth-mode-toggle { margin-top: 12px; }
+.auth-card.is-signup .auth-mode-btn { padding: 8px 0; }
+.auth-card.is-signup .auth-form { gap: 10px; margin-top: 12px; }
+.auth-card.is-signup .field label { font-size: 12px; margin-bottom: 4px; }
+.auth-card.is-signup .field input { padding-top: 9px; padding-bottom: 9px; }
+.auth-card.is-signup .select-btn { padding-top: 9px; padding-bottom: 9px; }
+.auth-card.is-signup .auth-submit { padding-top: 10px; padding-bottom: 10px; }
 .password-wrap { position: relative; }
 .password-wrap input { padding-right: 44px; }
 .password-toggle {

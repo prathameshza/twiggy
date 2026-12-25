@@ -296,12 +296,12 @@ export function AuthPage({ onAuth }: Props) {
           </div>
         </div>
       </section>
-      <div className="auth-card">
+      <div className={`auth-card${mode === 'signup' ? ' is-signup' : ''}`}>
         <div className="auth-brand">
           <img className="auth-brand-mark" src="/logo.png" alt="Twiggy logo" />
           <img className="auth-brand-word" src="/logo-wordmark.png" alt="Twiggy" />
         </div>
-        <p style={{ color: 'var(--muted)', fontSize: 13, margin: '8px 0 0' }}>
+        <p className="auth-tagline">
           Order food safely from AI over MCP — diet, allergen & budget guardrails enforced in code.
         </p>
 
@@ -367,6 +367,10 @@ export function AuthPage({ onAuth }: Props) {
             </>
           )}
 
+          {/* Sign-up is tall: Email + Password share a row there so the
+              whole form fits the viewport without scrolling. Login keeps
+              the roomier stacked layout (display:contents wrapper). */}
+          <div className={mode === 'signup' ? 'field-row' : 'auth-credentials'}>
           <div className="field">
             <label htmlFor="auth-email">Email</label>
             <div className="field-iconwrap">
@@ -399,6 +403,7 @@ export function AuthPage({ onAuth }: Props) {
                 {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
               </button>
             </div>
+          </div>
           </div>
           <button type="submit" className="btn-primary auth-submit" disabled={busy}>
             {busy ? 'Please wait...' : mode === 'login' ? 'Log In' : 'Create Account'}
