@@ -34,7 +34,27 @@ export function AuthPage({ onAuth }: Props) {
   const [busy, setBusy] = useState(false);
   const [dishIndex, setDishIndex] = useState(0);
   const [dishPaused, setDishPaused] = useState(false);
+  const [slidesReady, setSlidesReady] = useState(false);
   const stageRef = useRef<HTMLDivElement | null>(null);
+
+  // Preload + decode every slide up front. Without this, lazy/opacity-0
+  // stacked images only fetch when first shown, so the first auto-advance
+  // crossfades to a blank while later cycles (cached) look smooth.
+  useEffect(() => {
+    let cancelled = false;
+    const loads = DISHES.map((d) => {
+      const img = new Image();
+      img.src = d.src;
+      return img.decode ? img.decode().catch(() => undefined) : Promise.resolve();
+    });
+    const fallback = new Promise((r) => setTimeout(r, 1800));
+    Promise.race([Promise.allSettled(loads), fallback]).then(() => {
+      if (!cancelled) setSlidesReady(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Subtle mouse parallax on the dish stage (CSS vars, no re-renders);
   // skipped entirely under prefers-reduced-motion.
@@ -51,11 +71,11 @@ export function AuthPage({ onAuth }: Props) {
   // Auto-advance the food showcase; pause on hover/focus and rest
   // entirely under prefers-reduced-motion.
   useEffect(() => {
-    if (dishPaused) return;
+    if (dishPaused || !slidesReady) return;
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const t = setInterval(() => setDishIndex((i) => (i + 1) % DISHES.length), 3500);
     return () => clearInterval(t);
-  }, [dishPaused]);
+  }, [dishPaused, slidesReady]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -135,7 +155,7 @@ export function AuthPage({ onAuth }: Props) {
             </div>
             {DISHES.map((dish, i) => (
               <figure key={dish.src} className={`dish-card${i === dishIndex ? ' active' : ''}`} aria-hidden={i !== dishIndex}>
-                <img src={dish.src} alt={i === dishIndex ? dish.name : ''} loading={i === 0 ? 'eager' : 'lazy'} style={{ objectPosition: dish.pos }} />
+                <img src={dish.src} alt={i === dishIndex ? dish.name : ''} loading="eager" fetchPriority={i === 0 ? 'high' : 'low'} style={{ objectPosition: dish.pos }} />
                 <figcaption>
                   <span className="dish-name">{dish.name}</span>
                   <span className="dish-meta">{dish.meta}</span>
