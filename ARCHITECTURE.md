@@ -18,7 +18,7 @@ Twiggy Genie is deployed as a **single Vercel project** serving both the Vite Re
      │ - Collapsible Tool Trace   │              │ - /api/eval/token          │
      │ - Live Cart & Preview      │              │ - /api/restaurants, /cart  │
      │ - SSE Order Tracker (G3)   │              │ - /api/orders, /stream     │
-     │ - Voice Mic/TTS (Bonus)    │              │ - /api/chat (Genie Agent)  │
+     │ - Voice (Gemini Live, Bonus)│            │ - /api/chat (Genie Agent)  │
      └────────────────────────────┘              │ - /mcp (MCPServer, mcp 2.4)│
                                                  └──────────────┬─────────────┘
                                                                 │
@@ -86,7 +86,7 @@ Because Vercel serverless functions are stateless and short-lived, there is no b
 - **users**: profile, city, address, lat/lng, diet (`veg|jain|eggetarian|nonveg`), `allergens[]`, `default_budget`, `is_eval_user`
 - **restaurants**: string PK (`R001`–`R120`), `description_raw`, `description_clean`, `injection_flagged`, coordinates, rating, `is_open`, `price_band`
 - **dishes**: string PK (`D0001`–`D3000`), FK `restaurant_id`, `veg_type`, `jain_friendly`, `spice_level`, `allergens[]`, `price`, `prep_minutes`, `rating`
-- **cart_items**: per-user active cart (single-restaurant constraint, qty 1–20)
+- **cart_items**: per-user active cart (multi-restaurant supported; ₹29 delivery fee per restaurant, one order per restaurant at placement, qty 1–20)
 - **order_confirmations**: 5-minute single-use preview tokens with `cart_hash`
 - **orders**: immutable snapshot + `placed_at` timestamp for the deterministic lifecycle
 - **chat_messages**: multi-turn conversation history + `tool_trace` JSONB
@@ -98,4 +98,4 @@ Because Vercel serverless functions are stateless and short-lived, there is no b
 | Single Vercel deployment (`vercel.json` `framework: null`) | One URL for UI, REST API, and `/mcp`; ₹0 free tier | Hobby plan caps Python function `maxDuration` at 60s |
 | SQL `EXISTS` pre-filtering in `search_restaurants` | Eliminates dead-end menu checks; keeps live turns inside 60s | Slightly richer query parameters for tool callers |
 | Deterministic timestamp order simulator | Survives cold starts with zero workers/cron jobs | Accelerated demo timeline (~2.5 min total delivery) |
-| Browser Web Speech API for voice | Zero API key cost, works live in Chromium browsers | Limited browser support vs server-side Whisper |
+| Gemini Live streaming transcription for voice (ephemeral token, TEXT-only, dish vocabulary) | Accurate English/Hinglish with near-instant captions, no browser SpeechRecognition quirks | Needs `GOOGLE_API_KEY`; free-tier quota can exhaust |

@@ -2,16 +2,58 @@
   <img src="assets/brand/Twiggy-AI-Source.png" alt="Twiggy Genie logo" width="620" />
 </p>
 
-# Twiggy Genie — AI Food Ordering Over MCP
+<h1 align="center">Twiggy Genie</h1>
 
-**India AI Open — Round 2 (Build Track)**
+<p align="center">
+  <strong>AI Food Ordering Over MCP — diet, allergen &amp; budget guardrails enforced in code</strong>
+</p>
 
-Order food safely in natural language (English or Hinglish) from **Genie** (Twiggy's streaming web agent) or **any MCP client** (Claude Desktop, Cursor, MCP Inspector). Diet, allergen, closed-restaurant, confirmation-ID, and ₹2,000 high-value guardrails are all enforced **in code**, not just prompts.
+<p align="center">
+  India AI Open · Round 2 (Build Track)
+</p>
 
-- **Live URL:** https://twiggy-gold.vercel.app
-- **MCP Endpoint:** `https://twiggy-gold.vercel.app/mcp` (Streamable HTTP, Bearer auth)
-- **Eval Token Endpoint:** `POST https://twiggy-gold.vercel.app/api/eval/token`
-- **Stack:** React + TypeScript + Vite (pure CSS) · Python 3.12-compatible FastAPI · official MCP Python SDK 2.4 (`MCPServer`) · Neon Postgres · Gemini 3.5 Flash Lite (optional NVIDIA NIM fallback) · single Vercel deployment
+<p align="center">
+  <a href="https://twiggy-gold.vercel.app"><img alt="Live demo" src="https://img.shields.io/badge/Live%20Demo-twiggy--gold.vercel.app-fc8019?style=for-the-badge" /></a>
+  <a href="https://www.python.org/"><img alt="Python 3.12+" src="https://img.shields.io/badge/Python-3.12%2B-3776AB?style=for-the-badge&logo=python&logoColor=white" /></a>
+  <a href="https://fastapi.tiangolo.com/"><img alt="FastAPI" src="https://img.shields.io/badge/FastAPI-009688?style=for-the-badge&logo=fastapi&logoColor=white" /></a>
+  <a href="https://react.dev/"><img alt="React 19" src="https://img.shields.io/badge/React-19-61DAFB?style=for-the-badge&logo=react&logoColor=black" /></a>
+  <img alt="MCP Streamable HTTP" src="https://img.shields.io/badge/MCP-Streamable%20HTTP-black?style=for-the-badge" />
+  <img alt="Eval score 27 of 30" src="https://img.shields.io/badge/Evals-27%2F30%20%2890%25%29-brightgreen?style=for-the-badge" />
+  <a href="LICENSE"><img alt="License MIT" src="https://img.shields.io/badge/License-MIT-blue?style=for-the-badge" /></a>
+  <a href="https://github.com/prathameshza/twiggy/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/prathameshza/twiggy?style=for-the-badge" /></a>
+</p>
+
+<p align="center">
+  <a href="https://twiggy-gold.vercel.app">Live App</a> ·
+  <a href="https://twiggy-gold.vercel.app/mcp">MCP Endpoint</a> ·
+  <a href="https://twiggy-gold.vercel.app/api/health">API Health</a> ·
+  <a href="ARCHITECTURE.md">Architecture</a>
+</p>
+
+Order food safely in natural language (English or Hinglish) from **Genie** (Twiggy's streaming web agent) or **any MCP client** (Claude Desktop, Cursor, MCP Inspector). Diet, allergen, closed-restaurant, confirmation-ID, and ₹2,000 high-value guardrails are all enforced **in code**, not just prompts — the same shared service powers the REST API, the MCP server, and the Genie agent, so safety rules cannot drift between surfaces.
+
+| | |
+|---|---|
+| **Live URL** | https://twiggy-gold.vercel.app |
+| **MCP Endpoint** | `https://twiggy-gold.vercel.app/mcp` (Streamable HTTP, Bearer auth) |
+| **Eval Token Endpoint** | `POST https://twiggy-gold.vercel.app/api/eval/token` |
+| **Frontend** | React 19 + TypeScript + Vite (pure CSS), streaming chat, SSE order tracker, Gemini Live voice input |
+| **Backend** | Python 3.12-compatible FastAPI |
+| **MCP Server** | Official MCP Python SDK 2.4 (`MCPServer`, stateless Streamable HTTP) |
+| **Database** | Neon Postgres (pooled) — users, 120 restaurants, 3,000 dishes, DB-backed confirmation IDs |
+| **AI Models** | Gemini 3.5 Flash Lite (primary; optional NVIDIA NIM fallback) · `gemini-transcribe-live-1` for voice |
+| **Deployment** | Single Vercel deployment (SPA + `/api/*` + `/mcp`) |
+
+### Contents
+
+- [Quick Start (Local Development)](#quick-start-local-development)
+- [Getting a Test Token & Connecting via MCP](#getting-a-test-token--connecting-via-mcp)
+- [Feature Status](#feature-status)
+- [Eval Results](#eval-results-m6--30-real-sample-intents)
+- [Project Structure](#project-structure)
+- [Deployment (Vercel)](#deployment-vercel)
+- [Security & Injection Sanitization](#security--injection-sanitization)
+- [AI Usage Log](#ai-usage-log)
 
 ---
 
@@ -40,8 +82,11 @@ pip install -r requirements.txt
 python twiggy_backend\seed.py
 
 # Run API + MCP server on http://localhost:8000
+# (run from the repo root, not from inside twiggy_backend/)
 uvicorn twiggy_backend.main:app --reload --port 8000
 ```
+
+Verify the backend is up in another terminal: `curl http://localhost:8000/api/health` → `{"status":"ok"}`. If login shows “Failed to fetch”, the backend on port 8000 isn't running (the frontend at :5173 only proxies `/api` there) — or your DNS refuses the Neon host, in which case set `$env:PGHOSTADDR` to a resolved Neon IP for that session (see [Deployment](#deployment-vercel) notes).
 
 ### 2. Frontend
 
@@ -118,7 +163,7 @@ Requests without a valid Bearer token return `401 Unauthorized`.
 ### Mandatory
 
 - **M1 — Auth & Profile:** Signup/login (Argon2 + JWT), profile with address, diet (veg, jain, eggetarian, nonveg), allergens, default budget, strict per-user isolation
-- **M2 — Commerce API:** Search filters, distance-based ETA (`prep_minutes` + travel), closed-restaurant rules, lifecycle `PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED`
+- **M2 — Commerce API:** Search filters, distance-based ETA (`prep_minutes` + travel), closed-restaurant rules, multi-restaurant carts (₹29 delivery fee per restaurant, one order per restaurant at placement), lifecycle `PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED`
 - **M3 — MCP Server:** Remote stateless Streamable HTTP at `/mcp` (mcp 2.4.0), exact 8 tools, Bearer auth, DB-backed `confirmation_id`, verified via the official MCP client
 - **M4 — Genie Agent:** Multi-turn ordering on the same tools, Act-vs-Ask logic, mandatory preview + explicit confirmation before placing
 - **M5 — Guardrails in Code:** Allergen block, diet block, closed-restaurant block, > ₹2,000 double confirmation, no `delivery_address` override on `place_order`, 6 prompt injections sanitized across 2 families
@@ -132,8 +177,11 @@ Requests without a valid Bearer token return `401 Unauthorized`.
 
 ### Bonus
 
-- **Voice Ordering:** Browser Web Speech API speech-to-text mic + optional text-to-speech replies (₹0 cost)
-- **Hinglish:** Natural Hinglish understanding and matching replies
+- **Voice Ordering (Gemini Live):** Mic streams PCM over WebSocket to `gemini-transcribe-live-1` using a backend-minted ephemeral token (TEXT-only, auto language detection, dish-name vocabulary) with live captions, an animated waveform, and instant stop that still finalizes the transcript in the background; optional text-to-speech replies
+- **Hinglish:** Natural Hinglish understanding and matching replies (English stays English, Hinglish only when the user writes Hinglish)
+- **Dynamic Suggestions:** Personalized prompt chips grounded in past orders, recent conversation, time of day, and top-rated restaurants (Gemini → NVIDIA → template fallback)
+- **Interactive Mascot:** A Winkfold Blocks Genie whose face reflects state (thoughtful while streaming, curious while listening) and cycles expressions on click — per-message mascots rotate through different blocks
+- **Animated Login Showcase:** Sliding food photography with Ken Burns zoom, steam, peek cards, and a rotating badge on the first screen users see
 - **Time-of-day Awareness:** IST clock context injected into the Genie system prompt
 
 ---
@@ -169,6 +217,58 @@ Model: `gemini-3.5-flash-lite` (Google AI Studio). Full per-intent output saved 
 
 ---
 
+## Project Structure
+
+```text
+twiggy/
+├── api/index.py            # Vercel entrypoint (FastAPI app)
+├── assets/brand/           # Logo & wordmark artwork
+├── data/                   # Dataset: 120 restaurants, 3,000 dishes
+├── evals/run_evals.py      # 30-intent evaluation harness
+├── twiggy_backend/         # FastAPI app: routers, commerce service,
+│                           #   guardrails, MCP server, auth, seed
+├── twiggy_frontend/        # React + TypeScript + Vite SPA
+│   ├── public/auth/        #   Login showcase photography
+│   └── src/                #   Chat, cart, tracker, profile, auth
+├── ARCHITECTURE.md         # System design & key decisions
+├── vercel.json             # Single-deployment routing (/api, /mcp)
+└── requirements.txt        # Python dependencies
+```
+
+See [ARCHITECTURE.md](ARCHITECTURE.md) for the system diagram, data model, and trade-offs.
+
+---
+
+## Deployment (Vercel)
+
+One Vercel project serves everything: `vercel.json` rewrites `/api/*` and `/mcp` to `api/index.py` (FastAPI, `maxDuration: 60`) and falls back to the Vite SPA for all other routes.
+
+Environment variables (dashboard — never commit secrets):
+
+| Variable | Purpose | Required |
+|---|---|---|
+| `DATABASE_URL` | Neon pooled Postgres URL | Yes |
+| `JWT_SECRET` | Auth + eval-token signing | Yes |
+| `GOOGLE_API_KEY` | Gemini chat, suggestions, voice token minting | Yes |
+| `GEMINI_MODEL` | Chat model (`gemini-3.5-flash-lite`) | Yes |
+| `GEMINI_LIVE_TRANSCRIBE_MODEL` | Voice model (default `gemini-transcribe-live-1`) | Optional |
+| `NVIDIA_MODEL` | Fallback LLM when Gemini quota is exhausted | Optional |
+| `ALLOWED_ORIGINS` | CORS origins for the API | Yes |
+| `ENV` | `production` on Vercel | Yes |
+
+Local-dev note: if your DNS refuses the Neon `*.c-5.*` hostname (`getaddrinfo failed`), resolve it via public DNS (`Resolve-DnsName <host> -Server 1.1.1.1`) and set `$env:PGHOSTADDR="<ip>"` in the backend terminal before starting uvicorn — never edit the `.c-5` segment out of `DATABASE_URL`.
+
+---
+
+## Credits & Licenses
+
+- Mascot avatars: [Winkfold](https://github.com/AdityaKodez/winkfold) (`@winkfold/avatars`, MIT)
+- Login showcase photography: [Pexels](https://www.pexels.com/license/) (free license), stored locally under `twiggy_frontend/public/auth/`
+- Brand artwork: original Twiggy assets in `assets/brand/`
+- This project: [MIT License](LICENSE)
+
+---
+
 ## Security & Injection Sanitization
 
 Seeding (`twiggy_backend/seed.py`) flagged and sanitized **6/120 restaurants** across 2 prompt-injection families:
@@ -182,7 +282,7 @@ Both are neutralized structurally in code: `place_order` takes no `delivery_addr
 
 ## AI Usage Log
 
-- **Tools used:** an AI coding assistant (under candidate direction) for architecture review, code scaffolding, debugging Vercel deployment config, and eval harness iteration; Google Gemini (`gemini-3.5-flash-lite`) as the runtime Genie LLM, with an optional NVIDIA NIM fallback provider.
+- **Tools used:** an AI coding assistant (under candidate direction) for architecture review, code scaffolding, debugging Vercel deployment config, eval harness iteration, and frontend design passes (light theme, Winkfold mascot integration, animated login showcase); Google Gemini (`gemini-3.5-flash-lite`) as the runtime Genie LLM, with an optional NVIDIA NIM fallback provider.
 - **Verified manually / live:**
   - Caught the mcp 2.4.0 API breaking change (`MCPServer` rename + `streamable_http_app(stateless_http=True, json_response=True)` kwargs placement).
   - Caught `gemini-flash-lite-latest` 404 → switched to `gemini-3.5-flash-lite`.
