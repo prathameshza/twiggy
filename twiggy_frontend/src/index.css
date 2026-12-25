@@ -169,10 +169,25 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); box-sha
   position: relative;
   border-right: 1px solid var(--border);
 }
+.chat-scroll-wrap {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.float-mascot {
+  position: absolute;
+  right: 18px;
+  bottom: 16px;
+  z-index: 6;
+  filter: drop-shadow(0 8px 20px rgba(31, 36, 51, 0.18));
+}
 .scroll-bottom-btn {
   position: absolute;
   right: 18px;
-  bottom: 92px;
+  bottom: 86px;
   width: 36px; height: 36px;
   border-radius: 50%;
   background: var(--surface-2);
@@ -189,7 +204,7 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); box-sha
   overflow-y: auto;
   overflow-x: hidden;
   overscroll-behavior: contain;
-  padding: 20px;
+  padding: 20px 20px 92px;
   display: flex;
   flex-direction: column;
   gap: 14px;

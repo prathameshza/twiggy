@@ -60,9 +60,9 @@ function GenieMascot({
   );
 }
 
-function HeroMascot() {
+function MascotButton({ size, faceOverride }: { size: number; faceOverride?: string }) {
   const [faceIndex, setFaceIndex] = useState(0);
-  const face = HERO_FACE_CYCLE[faceIndex % HERO_FACE_CYCLE.length];
+  const face = faceOverride ?? HERO_FACE_CYCLE[faceIndex % HERO_FACE_CYCLE.length];
   return (
     <button
       type="button"
@@ -71,9 +71,13 @@ function HeroMascot() {
       aria-label="Change Genie's expression"
       title="Click to change Genie's expression"
     >
-      <GenieMascot size={104} face={face} interactive motion="auto" />
+      <GenieMascot size={size} face={face} interactive motion="auto" />
     </button>
   );
+}
+
+function HeroMascot() {
+  return <MascotButton size={104} />;
 }
 
 function buildTemplateSuggestions(user?: UserProfile | null, orders?: Order[] | null): string[] {
@@ -893,6 +897,7 @@ export function ChatPanel({ user, orders, onCartUpdate, onPreview, onOrderPlaced
 
   return (
     <div className="chat-panel">
+      <div className="chat-scroll-wrap">
       <div className="chat-messages" ref={messagesRef} onScroll={handleMessagesScroll}>
         {messages.length === 0 && (
           <div style={{ color: 'var(--muted)', fontSize: 14, margin: 'auto', textAlign: 'center', maxWidth: 420 }}>
@@ -950,11 +955,27 @@ export function ChatPanel({ user, orders, onCartUpdate, onPreview, onOrderPlaced
         <div ref={endRef} />
       </div>
 
+      {messages.length > 0 && (
+        <div className="float-mascot">
+          <MascotButton
+            size={56}
+            faceOverride={
+              listening
+                ? 'blocks/curious-tilt'
+                : sending || activeTool
+                  ? MASCOT_FACES.thinking
+                  : undefined
+            }
+          />
+        </div>
+      )}
+
       {showScrollBtn && (
         <button type="button" className="scroll-bottom-btn" onClick={scrollToBottom} aria-label="Scroll to latest message">
           <ChevronDown size={17} />
         </button>
       )}
+      </div>
 
       {messages.length < 2 && (
         <div className="quick-chips">
