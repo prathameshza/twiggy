@@ -1,5 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
-import { Eye, EyeOff, Leaf, ShieldCheck, Sparkles, Wallet } from 'lucide-react';
+import { useEffect, useId, useRef, useState } from 'react';
+import {
+  ArrowRight, Check, ChevronDown, Eye, EyeOff, Leaf, Lock, Mail, MapPin, NutOff,
+  ShieldCheck, Sparkles, User, Wallet, type LucideIcon,
+} from 'lucide-react';
 import { api, setToken } from '../api/client';
 import { MascotButton } from '../components/ChatPanel';
 import type { Diet, UserProfile } from '../types';
@@ -9,6 +12,92 @@ interface Props {
 }
 
 const CITIES = ['Bengaluru', 'Mumbai', 'Delhi', 'Pune', 'Hyderabad', 'Chennai'];
+
+const DIETS: readonly { value: Diet; label: string }[] = [
+  { value: 'veg', label: 'Veg' },
+  { value: 'jain', label: 'Jain' },
+  { value: 'eggetarian', label: 'Eggetarian' },
+  { value: 'nonveg', label: 'Non-veg' },
+];
+
+// Brand-styled dropdown replacing the native <select> (whose popup is
+// OS-drawn and clashes with the theme). Closes on select/outside/Escape.
+function SelectField({
+  label,
+  value,
+  options,
+  onChange,
+  icon: Icon,
+}: {
+  label: string;
+  value: string;
+  options: readonly { value: string; label: string }[];
+  onChange: (value: string) => void;
+  icon: LucideIcon;
+}) {
+  const [open, setOpen] = useState(false);
+  const wrapRef = useRef<HTMLDivElement | null>(null);
+  const btnRef = useRef<HTMLButtonElement | null>(null);
+  const uid = useId();
+  const selected = options.find((o) => o.value === value);
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+
+  return (
+    <div className="field select-field" ref={wrapRef}>
+      <label id={`${uid}-label`}>{label}</label>
+      <button
+        ref={btnRef}
+        type="button"
+        className="select-btn"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-labelledby={`${uid}-label ${uid}-value`}
+        onClick={() => setOpen((v) => !v)}
+      >
+        <Icon size={17} className="select-icon" />
+        <span id={`${uid}-value`} className="select-value">{selected ? selected.label : value}</span>
+        <ChevronDown size={17} className={`select-chevron${open ? ' open' : ''}`} />
+      </button>
+      {open && (
+        <ul className="select-menu" role="listbox" aria-label={label}>
+          {options.map((o) => (
+            <li key={o.value}>
+              <button
+                type="button"
+                role="option"
+                aria-selected={o.value === value}
+                className={`select-option${o.value === value ? ' selected' : ''}`}
+                onClick={() => {
+                  onChange(o.value);
+                  setOpen(false);
+                  btnRef.current?.focus();
+                }}
+              >
+                <span>{o.label}</span>
+                {o.value === value && <Check size={16} />}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
 
 const DISHES = [
   { src: '/auth/biryani.jpg', name: 'Dum Biryani', meta: 'saffron · lemon · herbs', pos: 'center' },
@@ -216,11 +305,11 @@ export function AuthPage({ onAuth }: Props) {
           Order food safely from AI over MCP — diet, allergen & budget guardrails enforced in code.
         </p>
 
-        <div style={{ display: 'flex', gap: 8, marginTop: 18 }}>
-          <button type="button" className={mode === 'login' ? 'btn-primary' : 'btn-ghost'} style={{ flex: 1 }} onClick={() => setMode('login')}>
+        <div className="auth-mode-toggle" role="group" aria-label="Log in or sign up">
+          <button type="button" className={`auth-mode-btn${mode === 'login' ? ' active' : ''}`} aria-pressed={mode === 'login'} onClick={() => setMode('login')}>
             Log In
           </button>
-          <button type="button" className={mode === 'signup' ? 'btn-primary' : 'btn-ghost'} style={{ flex: 1 }} onClick={() => setMode('signup')}>
+          <button type="button" className={`auth-mode-btn${mode === 'signup' ? ' active' : ''}`} aria-pressed={mode === 'signup'} onClick={() => setMode('signup')}>
             Sign Up
           </button>
         </div>
@@ -230,50 +319,65 @@ export function AuthPage({ onAuth }: Props) {
           {mode === 'signup' && (
             <>
               <div className="field">
-                <label>Name</label>
-                <input required value={name} onChange={(e) => setName(e.target.value)} placeholder="Aarav" />
+                <label htmlFor="auth-name">Name</label>
+                <div className="field-iconwrap">
+                  <User size={17} className="field-icon" />
+                  <input id="auth-name" required value={name} onChange={(e) => setName(e.target.value)} placeholder="Aarav" autoComplete="name" />
+                </div>
               </div>
               <div className="field-row">
-                <div className="field">
-                  <label>City</label>
-                  <select value={city} onChange={(e) => setCity(e.target.value)}>
-                    {CITIES.map((c) => <option key={c} value={c}>{c}</option>)}
-                  </select>
-                </div>
-                <div className="field">
-                  <label>Diet</label>
-                  <select value={diet} onChange={(e) => setDiet(e.target.value as Diet)}>
-                    <option value="veg">Veg</option>
-                    <option value="jain">Jain</option>
-                    <option value="eggetarian">Eggetarian</option>
-                    <option value="nonveg">Non-veg</option>
-                  </select>
-                </div>
+                <SelectField
+                  label="City"
+                  value={city}
+                  options={CITIES.map((c) => ({ value: c, label: c }))}
+                  onChange={setCity}
+                  icon={MapPin}
+                />
+                <SelectField
+                  label="Diet"
+                  value={diet}
+                  options={DIETS}
+                  onChange={(v) => setDiet(v as Diet)}
+                  icon={Leaf}
+                />
               </div>
               <div className="field">
-                <label>Delivery Address</label>
-                <input required value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Indiranagar, Bengaluru" />
+                <label htmlFor="auth-address">Delivery Address</label>
+                <div className="field-iconwrap">
+                  <MapPin size={17} className="field-icon" />
+                  <input id="auth-address" required value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Indiranagar, Bengaluru" autoComplete="street-address" />
+                </div>
               </div>
               <div className="field-row">
                 <div className="field">
-                  <label>Allergens</label>
-                  <input value={allergensText} onChange={(e) => setAllergensText(e.target.value)} placeholder="peanut, dairy" />
+                  <label htmlFor="auth-allergens">Allergens</label>
+                  <div className="field-iconwrap">
+                    <NutOff size={17} className="field-icon" />
+                    <input id="auth-allergens" value={allergensText} onChange={(e) => setAllergensText(e.target.value)} placeholder="peanut, dairy" />
+                  </div>
                 </div>
                 <div className="field">
-                  <label>Default Budget (₹)</label>
-                  <input type="number" value={budget} onChange={(e) => setBudget(e.target.value)} />
+                  <label htmlFor="auth-budget">Default Budget (₹)</label>
+                  <div className="field-iconwrap">
+                    <Wallet size={17} className="field-icon" />
+                    <input id="auth-budget" type="number" value={budget} onChange={(e) => setBudget(e.target.value)} />
+                  </div>
                 </div>
               </div>
             </>
           )}
 
           <div className="field">
-            <label>Email</label>
-            <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" />
+            <label htmlFor="auth-email">Email</label>
+            <div className="field-iconwrap">
+              <Mail size={17} className="field-icon" />
+              <input id="auth-email" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" autoComplete="email" />
+            </div>
           </div>
           <div className="field">
             <label htmlFor="auth-password">Password</label>
-            <div className="password-wrap">
+            <div className="password-wrap field-iconwrap">
+              <Lock size={17} className="field-icon" />
               <input
                 id="auth-password"
                 type={showPassword ? 'text' : 'password'}
@@ -296,8 +400,9 @@ export function AuthPage({ onAuth }: Props) {
               </button>
             </div>
           </div>
-          <button type="submit" className="btn-primary" disabled={busy}>
+          <button type="submit" className="btn-primary auth-submit" disabled={busy}>
             {busy ? 'Please wait...' : mode === 'login' ? 'Log In' : 'Create Account'}
+            {!busy && <ArrowRight size={17} />}
           </button>
         </form>
       </div>
