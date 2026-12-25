@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
-  AlertTriangle, BookOpen, Bot, ChevronDown, ClipboardCheck, Eye, LoaderCircle, Mic, MicOff, PackageCheck,
+  AlertTriangle, BookOpen, ChevronDown, ClipboardCheck, Eye, LoaderCircle, Mic, MicOff, PackageCheck,
   RefreshCw, Search, Send, ShoppingCart, Trash2, Truck, Volume2, VolumeX, Wrench, XCircle,
 } from 'lucide-react';
+import { DoodlesAvatar } from '@winkfold/avatars/doodles';
 import { api, streamChat } from '../api/client';
 import type { CartState, ChatMessage, Order, OrderPreview, ToolTraceEntry, UserProfile } from '../types';
 
@@ -12,6 +13,30 @@ interface Props {
   onCartUpdate: (c: CartState) => void;
   onPreview: (p: OrderPreview) => void;
   onOrderPlaced: (o: Order) => void;
+}
+
+// Genie's mascot: one pinned Winkfold face everywhere so it stays a
+// consistent character (warm orange doodle, matches the brand accent).
+function GenieMascot({
+  size,
+  interactive = false,
+  motion = 'hover',
+}: {
+  size: number;
+  interactive?: boolean;
+  motion?: 'auto' | 'hover' | 'always' | 'off';
+}) {
+  return (
+    <DoodlesAvatar
+      avatar="doodles/winking"
+      name="Twiggy Genie"
+      title="Twiggy Genie"
+      size={size}
+      shape="circle"
+      interactive={interactive}
+      motion={motion}
+    />
+  );
 }
 
 function buildTemplateSuggestions(user?: UserProfile | null, orders?: Order[] | null): string[] {
@@ -834,7 +859,7 @@ export function ChatPanel({ user, orders, onCartUpdate, onPreview, onOrderPlaced
       <div className="chat-messages" ref={messagesRef} onScroll={handleMessagesScroll}>
         {messages.length === 0 && (
           <div style={{ color: 'var(--muted)', fontSize: 14, margin: 'auto', textAlign: 'center', maxWidth: 420 }}>
-            <div className="empty-icon"><img className="empty-icon-logo" src="/logo.png" alt="Twiggy logo" /></div>
+            <div className="empty-mascot"><GenieMascot size={88} interactive motion="auto" /></div>
             <div style={{ fontSize: 22, fontWeight: 700, color: 'var(--text)', marginBottom: 6 }}>
               What are you craving today?
             </div>
@@ -847,7 +872,7 @@ export function ChatPanel({ user, orders, onCartUpdate, onPreview, onOrderPlaced
             {m.error ? (
               <div className="msg-head msg-error-head"><AlertTriangle size={13} /> Something went wrong</div>
             ) : m.role === 'assistant' && (
-              <div className="msg-head"><Bot size={13} /> Genie</div>
+              <div className="msg-head"><span className="genie-mascot-sm"><GenieMascot size={20} motion={m.streaming ? 'always' : 'hover'} /></span> Genie</div>
             )}
             <div>{m.role === 'assistant' ? renderRichText(m.content || (m.streaming ? 'Thinking…' : '')) : (m.content || '')}</div>
             {m.role === 'assistant' && m.tool_trace && m.tool_trace.length > 0 && (
