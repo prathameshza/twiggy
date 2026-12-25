@@ -33,7 +33,6 @@ export function AuthPage({ onAuth }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [dishIndex, setDishIndex] = useState(0);
-  const [dishPaused, setDishPaused] = useState(false);
   const [slidesReady, setSlidesReady] = useState(false);
   const stageRef = useRef<HTMLDivElement | null>(null);
 
@@ -68,14 +67,15 @@ export function AuthPage({ onAuth }: Props) {
     el.style.setProperty('--py', py.toFixed(3));
   };
 
-  // Auto-advance the food showcase; pause on hover/focus and rest
-  // entirely under prefers-reduced-motion.
+  // Auto-advance the food showcase once slides are decoded. Mouse hover,
+  // movement, and focus never pause it; it only rests entirely under
+  // prefers-reduced-motion.
   useEffect(() => {
-    if (dishPaused || !slidesReady) return;
+    if (!slidesReady) return;
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const t = setInterval(() => setDishIndex((i) => (i + 1) % DISHES.length), 3500);
     return () => clearInterval(t);
-  }, [dishPaused, slidesReady]);
+  }, [slidesReady]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -113,10 +113,6 @@ export function AuthPage({ onAuth }: Props) {
       <section
         className="auth-showcase"
         aria-label="Food showcase"
-        onMouseEnter={() => setDishPaused(true)}
-        onMouseLeave={() => setDishPaused(false)}
-        onFocus={() => setDishPaused(true)}
-        onBlur={() => setDishPaused(false)}
         onMouseMove={handleShowcaseMove}
       >
         <div className="auth-blob blob-a" aria-hidden="true" />
@@ -180,9 +176,6 @@ export function AuthPage({ onAuth }: Props) {
           </div>
 
           <div className="dish-dots">
-            <span className="dish-count-inline" key={dishIndex} aria-hidden="true">
-              {String(dishIndex + 1).padStart(2, '0')} / {String(DISHES.length).padStart(2, '0')}
-            </span>
             {DISHES.map((dish, i) => (
               <button
                 key={dish.src}
