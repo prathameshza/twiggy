@@ -244,6 +244,11 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); box-sha
   filter: drop-shadow(0 8px 20px rgba(252, 128, 25, 0.25));
 }
 .empty-mascot svg { display: block; }
+.empty-mascot-btn {
+  background: none; border: 0; padding: 0; cursor: pointer;
+  display: grid; place-items: center; border-radius: 999px;
+}
+.empty-mascot-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
 .trace-box {
   margin-top: 10px;
   font-size: 12px;

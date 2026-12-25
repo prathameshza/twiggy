@@ -3,7 +3,7 @@ import {
   AlertTriangle, BookOpen, ChevronDown, ClipboardCheck, Eye, LoaderCircle, Mic, MicOff, PackageCheck,
   RefreshCw, Search, Send, ShoppingCart, Trash2, Truck, Volume2, VolumeX, Wrench, XCircle,
 } from 'lucide-react';
-import { DoodlesAvatar } from '@winkfold/avatars/doodles';
+import { BlocksAvatar } from '@winkfold/avatars/blocks';
 import { api, streamChat } from '../api/client';
 import type { CartState, ChatMessage, Order, OrderPreview, ToolTraceEntry, UserProfile } from '../types';
 
@@ -15,20 +15,41 @@ interface Props {
   onOrderPlaced: (o: Order) => void;
 }
 
-// Genie's mascot: one pinned Winkfold face everywhere so it stays a
-// consistent character (warm orange doodle, matches the brand accent).
+// Genie's mascot: a Winkfold Blocks character whose face reflects what
+// Genie is doing — thoughtful while streaming, bright-eyed for replies.
+// Blocks characters track the cursor when `interactive` (hero only, so
+// long histories don't attach dozens of cursor listeners).
+const MASCOT_FACES = {
+  happy: 'blocks/bright-eyed',
+  thinking: 'blocks/thoughtful-hm',
+} as const;
+
+// Clicking the hero mascot cycles through these blocks/expressions.
+const HERO_FACE_CYCLE = [
+  'blocks/bright-eyed',
+  'blocks/ecstatic-pop',
+  'blocks/wink-swagger',
+  'blocks/starry-beam',
+  'blocks/curious-tilt',
+  'blocks/sunny-grin',
+  'blocks/zen-bliss',
+  'blocks/shy-glance',
+] as const;
+
 function GenieMascot({
   size,
+  face = MASCOT_FACES.happy,
   interactive = false,
   motion = 'hover',
 }: {
   size: number;
+  face?: string;
   interactive?: boolean;
   motion?: 'auto' | 'hover' | 'always' | 'off';
 }) {
   return (
-    <DoodlesAvatar
-      avatar="doodles/winking"
+    <BlocksAvatar
+      avatar={face}
       name="Twiggy Genie"
       title="Twiggy Genie"
       size={size}
@@ -36,6 +57,22 @@ function GenieMascot({
       interactive={interactive}
       motion={motion}
     />
+  );
+}
+
+function HeroMascot() {
+  const [faceIndex, setFaceIndex] = useState(0);
+  const face = HERO_FACE_CYCLE[faceIndex % HERO_FACE_CYCLE.length];
+  return (
+    <button
+      type="button"
+      className="empty-mascot-btn"
+      onClick={() => setFaceIndex((i) => i + 1)}
+      aria-label="Change Genie's expression"
+      title="Click to change Genie's expression"
+    >
+      <GenieMascot size={104} face={face} interactive motion="auto" />
+    </button>
   );
 }
 
@@ -859,7 +896,7 @@ export function ChatPanel({ user, orders, onCartUpdate, onPreview, onOrderPlaced
       <div className="chat-messages" ref={messagesRef} onScroll={handleMessagesScroll}>
         {messages.length === 0 && (
           <div style={{ color: 'var(--muted)', fontSize: 14, margin: 'auto', textAlign: 'center', maxWidth: 420 }}>
-            <div className="empty-mascot"><GenieMascot size={88} interactive motion="auto" /></div>
+            <div className="empty-mascot"><HeroMascot /></div>
             <div style={{ fontSize: 22, fontWeight: 700, color: 'var(--text)', marginBottom: 6 }}>
               What are you craving today?
             </div>
@@ -872,7 +909,7 @@ export function ChatPanel({ user, orders, onCartUpdate, onPreview, onOrderPlaced
             {m.error ? (
               <div className="msg-head msg-error-head"><AlertTriangle size={13} /> Something went wrong</div>
             ) : m.role === 'assistant' && (
-              <div className="msg-head"><span className="genie-mascot-sm"><GenieMascot size={20} motion={m.streaming ? 'always' : 'hover'} /></span> Genie</div>
+              <div className="msg-head"><span className="genie-mascot-sm"><GenieMascot size={32} face={m.streaming ? MASCOT_FACES.thinking : MASCOT_FACES.happy} motion={m.streaming ? 'always' : 'hover'} /></span> Genie</div>
             )}
             <div>{m.role === 'assistant' ? renderRichText(m.content || (m.streaming ? 'Thinking…' : '')) : (m.content || '')}</div>
             {m.role === 'assistant' && m.tool_trace && m.tool_trace.length > 0 && (
